@@ -211,8 +211,8 @@ fun App(game: Game, fx: SoundFx) {
             else -> {}
         }
         // Modo narrador: la voz lee en voz alta lo que pasó (después del efecto de sonido)
-        val text = game.narration(s)
-        if (text != null) {
+        val voz = game.narration(s)
+        if (voz != null) {
             delay(
                 when {
                     game.fastNarrator -> 0L
@@ -221,7 +221,7 @@ fun App(game: Game, fx: SoundFx) {
                     else -> 600L
                 }
             )
-            fx.say(text, game.fastNarrator)
+            fx.say(voz, game.fastNarrator)
         }
     }
 
@@ -1113,8 +1113,8 @@ fun AccuseScreen(game: Game) {
     val fx = LocalFx.current
     val narr = m.options.narrator && !game.fastNarrator
     LaunchedEffect(Unit) {
-        while (count > 0) { if (narr) fx?.sayNow("$count"); delay(1000); count-- }
-        if (narr) fx?.sayNow("¡Señalen!")
+        while (count > 0) { if (narr) fx?.sayNow(Voz.count(count)); delay(1000); count-- }
+        if (narr) fx?.sayNow(Voz.clip("¡Señalen!", "senalen"))
     }
     Page(bottom = {
         if (count == 0) {
@@ -1149,10 +1149,11 @@ fun DefenseScreen(game: Game, s: Screen.Defense) {
     val fx = LocalFx.current
     val narr = m.options.narrator && !game.fastNarrator
     LaunchedEffect(s.index) {
-        if (narr) fx?.sayNow("${m.names[p]}, tienes treinta segundos para defenderte.")
+        if (narr) fx?.sayNow(Voz("${m.names[p]}, tienes treinta segundos para defenderte.",
+            listOf(Voz.Seg.Name(m.names[p]), Voz.Seg.Clip("defensa"))))
         while (left > 0) { delay(1000); left-- }
         buzz(ctx)
-        if (narr) fx?.sayNow("Se acabó el tiempo.")
+        if (narr) fx?.sayNow(Voz.clip("Se acabó el tiempo.", "tiempo"))
     }
     Page(scroll = false, bottom = {
         BigButton(if (s.index + 1 < s.candidates.size) "Siguiente defensa" else "Ir a la votación") { game.nextDefense(s) }
@@ -1457,7 +1458,7 @@ fun NarratorReadyScreen(game: Game) {
                 }) { Text("Abrir ajustes de voz", color = Gold) }
             }
         }
-        TextButton(onClick = { scope.launch { fx?.stopVoice(); fx?.say("Hola. Esta noche yo seré su narrador. Que nadie haga trampa.") } },
+        TextButton(onClick = { scope.launch { fx?.stopVoice(); fx?.say(Voz.clip("Hola. Esta noche yo seré su narrador. Que nadie haga trampa.", "prueba")) } },
             modifier = Modifier.fillMaxWidth()) { Text("🔊 Probar la voz") }
     }
 }
@@ -1474,13 +1475,13 @@ fun NarratorNightScreen(game: Game, step: Int) {
     val st = game.steps.getOrNull(step) ?: return
     val fx = LocalFx.current
     var phase by remember(step) { mutableStateOf(NPhase.TALK) }
-    var caption by remember(step) { mutableStateOf(game.callOpen(st.call)) }
+    var caption by remember(step) { mutableStateOf(game.callOpen(st.call).text) }
     val done = remember(step) { CompletableDeferred<Unit>() }
     LaunchedEffect(step) {
         val fast = game.fastNarrator
-        suspend fun say(t: String) {
-            caption = t
-            if (fx != null) fx.say(t, fast) else delay(if (fast) 30L else 700L + t.length * 70L)
+        suspend fun say(v: Voz) {
+            caption = v.text
+            if (fx != null) fx.say(v, fast) else delay(if (fast) 30L else 700L + v.text.length * 70L)
         }
         when (st.call) {
             Call.INTRO -> { say(game.callOpen(st.call)); delay(if (fast) 30L else 2_500L) }

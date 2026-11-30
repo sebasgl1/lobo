@@ -9,7 +9,13 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
@@ -40,7 +46,8 @@ enum class Fx(vararg val res: Int) {
  *   chasquidos de la hoguera, un herrero, un perro… con volumen, lado y tono distintos cada vez, así el
  *   ambiente nunca se repite igual. No dependen de lo que pase en el juego, así que no delatan a nadie.
  * - Efectos: aullido, campanas, flecha… con varias versiones.
- * - Voz: la voz de Android en español (narrador y "¡Está vivo!"). Mientras habla, todo lo demás baja.
+ * - Voz: el narrador grabado (assets/voz), armado por pedazos: frase + nombre + frase. Si falta algún pedazo
+ *   habla la voz de Android en español. Mientras habla, todo lo demás baja.
  */
 class SoundFx(private val ctx: Context) {
     private val attrs = AudioAttributes.Builder()
@@ -58,8 +65,21 @@ class SoundFx(private val ctx: Context) {
     private val pending = HashMap<String, CompletableDeferred<Unit>>()
     private var uttCounter = 0
 
-    /** ¿Hay voz en español disponible? */
-    val voiceReady get() = ttsReady
+    /** Pedazos de voz grabada que trae la app (ids sin extensión). */
+    private val clips: Set<String> = runCatching {
+        ctx.assets.list("voz")?.filter { it.endsWith(".ogg") }?.map { it.removeSuffix(".ogg") }?.toSet()
+    }.getOrNull() ?: emptySet()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var nowJob: Job? = null
+    private var voicePlayer: MediaPlayer? = null
+    private var voiceDone: CompletableDeferred<Unit>? = null
+    private var voiceGen = 0   // sube con stopVoice(): la narración que estaba sonando se corta
+
+    /** ¿Hay voz disponible? (grabada o de Android en español) */
+    val voiceReady get() = ttsReady || clips.isNotEmpty()
+
+    /** ¿Hay voz grabada? */
+    val hasRecordedVoice get() = clips.isNotEmpty()
 
     // ---------- estado del sonido de fondo ----------
     private var player: MediaPlayer? = null
@@ -169,42 +189,113 @@ class SoundFx(private val ctx: Context) {
     private fun readTime(text: String) = 700L + text.length * 70L
 
     /**
-     * El narrador dice algo con voz grave y pausada, y espera a que termine.
-     * Mientras habla, baja el sonido de fondo. Si no hay voz, espera lo que tardaría en leerse.
+     * El narrador dice algo y espera a que termine. Usa la voz grabada si están todas sus frases;
+     * los nombres que no estén grabados los dice la voz de Android. Si falta una frase, lo dice todo
+     * la voz de Android. Mientras habla, baja el sonido de fondo.
      */
-    suspend fun say(text: String, fast: Boolean = false) {
-        if (text.isBlank()) return
+    suspend fun say(v: Voz, fast: Boolean = false) {
+        if (v.text.isBlank() && v.segs.isEmpty()) return
         if (fast) { delay(60); return }
+        val ok = v.segs.isNotEmpty() && v.segs.all { it !is Voz.Seg.Clip || it.id in clips }
+        if (!ok) { say(v.text); return }
+        val gen = voiceGen
+        setSpeaking(true)
+        try {
+            for ((i, seg) in v.segs.withIndex()) {
+                if (gen != voiceGen) break
+                when (seg) {
+                    is Voz.Seg.Clip -> playClip(seg.id)
+                    is Voz.Seg.Name -> {
+                        val id = VozIds.name(seg.name)
+                        if (id in clips) playClip(id) else speakTts(seg.name, 0.86f)
+                    }
+                }
+                if (i < v.segs.lastIndex && gen == voiceGen) delay(gapAfter(seg, v.segs[i + 1]))
+            }
+        } finally {
+            setSpeaking(false)
+        }
+    }
+
+    /** Pausa entre pedazos: corta antes de "y…" y entre un nombre y lo que sigue; más larga entre frases. */
+    private fun gapAfter(a: Voz.Seg, b: Voz.Seg): Long = when {
+        b is Voz.Seg.Clip && b.id == "y" -> 60L
+        a is Voz.Seg.Clip && a.id == "y" -> 60L
+        a is Voz.Seg.Name && b is Voz.Seg.Clip && (b.id.startsWith("act_") || b.id == "defensa" || b.id == "cazador") -> 90L
+        a is Voz.Seg.Name -> 260L
+        else -> 220L
+    }
+
+    private suspend fun playClip(id: String) {
+        val mp = MediaPlayer()
+        val done = CompletableDeferred<Unit>()
+        try {
+            ctx.assets.openFd("voz/$id.ogg").use { fd -> mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length) }
+            mp.setAudioAttributes(voiceAttrs)
+            mp.setOnCompletionListener { done.complete(Unit) }
+            mp.setOnErrorListener { _, _, _ -> done.complete(Unit); true }
+            mp.prepare()
+            voicePlayer = mp
+            voiceDone = done
+            mp.start()
+            withTimeoutOrNull(mp.duration.toLong().coerceAtLeast(0) + 2_000L) { done.await() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // si un archivo falla, se sigue con el resto
+        } finally {
+            if (voicePlayer === mp) { voicePlayer = null; voiceDone = null }
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+    }
+
+    private val voiceAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /** Voz de Android: dice un texto y espera a que termine (o lo que tardaría en leerse si no hay voz). */
+    private suspend fun speakTts(text: String, rate: Float) {
         val t = tts
         if (!ttsReady || t == null) { delay(readTime(text)); return }
         val id = "n${uttCounter++}"
         val done = CompletableDeferred<Unit>()
         synchronized(pending) { pending[id] = done }
-        setSpeaking(true)
         try {
             t.setPitch(0.82f)
-            t.setSpeechRate(0.86f)
+            t.setSpeechRate(rate)
             val r = t.speak(text, TextToSpeech.QUEUE_ADD, null, id)
             if (r != TextToSpeech.SUCCESS) delay(readTime(text))
             else withTimeoutOrNull(readTime(text) * 3 + 4000) { done.await() }
         } finally {
             synchronized(pending) { pending.remove(id) }
             if (!done.isCompleted) runCatching { t.stop() }
-            setSpeaking(false)
         }
+    }
+
+    /** Solo con la voz de Android, con voz grave y pausada. */
+    suspend fun say(text: String, fast: Boolean = false) {
+        if (text.isBlank()) return
+        if (fast) { delay(60); return }
+        setSpeaking(true)
+        try { speakTts(text, 0.86f) } finally { setSpeaking(false) }
     }
 
     /** Dice algo de inmediato, cortando lo que estuviera diciendo (cuentas regresivas). */
-    fun sayNow(text: String) {
-        if (!ttsReady) return
-        runCatching {
-            tts?.setPitch(0.82f)
-            tts?.setSpeechRate(0.95f)
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "now${uttCounter++}")
-        }
+    fun sayNow(v: Voz) {
+        nowJob?.cancel()
+        stopVoice()
+        nowJob = scope.launch { say(v) }
     }
 
-    fun stopVoice() { runCatching { tts?.stop() } }
+    fun stopVoice() {
+        voiceGen++
+        runCatching { tts?.stop() }
+        voicePlayer?.let { runCatching { it.stop() } }
+        voiceDone?.complete(Unit)
+        synchronized(pending) { pending.values.toList() }.forEach { it.complete(Unit) }
+    }
 
     // ---------- fondo ----------
 
@@ -376,6 +467,8 @@ class SoundFx(private val ctx: Context) {
 
     fun release() {
         stopEverything()
+        stopVoice()
+        scope.cancel()
         runCatching { pool.release() }
         runCatching { tts?.shutdown() }
     }

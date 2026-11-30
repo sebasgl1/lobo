@@ -262,67 +262,109 @@ class Game(context: Context) {
         "La luna sale sobre el bosque. Todos, cierren los ojos.",
     )
 
-    /** Lo que dice el narrador al llamar a un rol. */
-    fun callOpen(c: Call): String {
-        val m = match ?: return ""
+    /** Lo que dice el narrador al llamar a un rol (texto en pantalla + pedazos de voz grabada). */
+    fun callOpen(c: Call): Voz {
+        val m = match ?: return Voz.EMPTY
         val story = m.options.story
         return when (c) {
             Call.INTRO -> if (m.night == 1)
-                "Cae la noche sobre el pueblo. Todos, cierren los ojos. Mientras dure la noche, golpeen suavemente la mesa con los dedos."
-                else intros[m.night % intros.size]
+                Voz.clip("Cae la noche sobre el pueblo. Todos, cierren los ojos. Mientras dure la noche, golpeen suavemente la mesa con los dedos.", "intro_1")
+                else (m.night % intros.size).let { Voz.clip(intros[it], "intro_${it + 2}") }
             Call.LOBOS -> {
-                val head = if (m.night == 1) "Lobos, abran los ojos y reconózcanse." else "Lobos, abran los ojos."
-                head + " " + when {
-                    m.isQuietNight && story -> "Esta noche no atacan. Escojan en silencio a quién incriminar, y uno de ustedes lo toca en el celular."
-                    m.isQuietNight -> "Esta noche no atacan. Cuando estén listos, uno de ustedes toca Listo."
-                    story -> "Pónganse de acuerdo en silencio, y uno de ustedes toca en el celular a su víctima y a quién quieren incriminar."
-                    else -> "Pónganse de acuerdo en silencio, y uno de ustedes toca en el celular a su víctima."
+                val first = m.night == 1
+                val head = if (first) "Lobos, abran los ojos y reconózcanse." else "Lobos, abran los ojos."
+                val (tail, id) = when {
+                    m.isQuietNight && story -> "Esta noche no atacan. Escojan en silencio a quién incriminar, y uno de ustedes lo toca en el celular." to "lobos_tranquila_historia"
+                    m.isQuietNight -> "Esta noche no atacan. Cuando estén listos, uno de ustedes toca Listo." to "lobos_tranquila"
+                    story -> "Pónganse de acuerdo en silencio, y uno de ustedes toca en el celular a su víctima y a quién quieren incriminar." to "lobos_historia"
+                    else -> "Pónganse de acuerdo en silencio, y uno de ustedes toca en el celular a su víctima." to "lobos_normal"
                 }
+                Voz("$head $tail", listOf(Voz.Seg.Clip(if (first) "lobos_abrir_1" else "lobos_abrir"), Voz.Seg.Clip(id)))
             }
-            Call.DOCTOR -> "Doctor, abre los ojos. ¿A quién vas a proteger esta noche?"
-            Call.VIDENTE -> "Vidente, abre los ojos. ¿De quién quieres conocer la verdad?"
-            Call.TESTIGO -> "Testigo, abre los ojos. Mira el celular: esto es lo que viste esta noche."
-            Call.AMANECER -> "El sol empieza a salir sobre el pueblo. Todos, abran los ojos."
+            Call.DOCTOR -> Voz.clip("Doctor, abre los ojos. ¿A quién vas a proteger esta noche?", "doctor_abrir")
+            Call.VIDENTE -> Voz.clip("Vidente, abre los ojos. ¿De quién quieres conocer la verdad?", "vidente_abrir")
+            Call.TESTIGO -> Voz.clip("Testigo, abre los ojos. Mira el celular: esto es lo que viste esta noche.", "testigo_abrir")
+            Call.AMANECER -> Voz.clip("El sol empieza a salir sobre el pueblo. Todos, abran los ojos.", "amanecer")
         }
     }
 
-    fun callClose(c: Call): String = when (c) {
-        Call.LOBOS -> "Lobos, cierren los ojos."
-        Call.DOCTOR -> "Doctor, cierra los ojos."
-        Call.VIDENTE -> "Vidente, cierra los ojos."
-        Call.TESTIGO -> "Testigo, cierra los ojos."
-        else -> ""
+    fun callClose(c: Call): Voz = when (c) {
+        Call.LOBOS -> Voz.clip("Lobos, cierren los ojos.", "lobos_cerrar")
+        Call.DOCTOR -> Voz.clip("Doctor, cierra los ojos.", "doctor_cerrar")
+        Call.VIDENTE -> Voz.clip("Vidente, cierra los ojos.", "vidente_cerrar")
+        Call.TESTIGO -> Voz.clip("Testigo, cierra los ojos.", "testigo_cerrar")
+        else -> Voz.EMPTY
     }
 
     /** Lo que lee el narrador en voz alta en las pantallas públicas. */
-    fun narration(s: Screen): String? {
+    fun narration(s: Screen): Voz? {
         val m = match ?: return null
         if (!m.options.narrator) return null
-        return when (s) {
+        fun clip(id: String) = Voz.Seg.Clip(id)
+        fun name(p: Int) = Voz.Seg.Name(m.names[p])
+        fun era(p: Int) = clip(VozIds.role(m.roles[p]))
+        val segs = ArrayList<Voz.Seg>()
+        val text = when (s) {
             is Screen.Dawn -> buildString {
                 append(dawnText(s.deaths, s.saved))
+                if (s.deaths.isEmpty()) segs += clip(if (s.saved) "nadie_salvado" else "nadie_tranquila")
+                else {
+                    segs += clip("muerte_${dawnLine(s.deaths) + 1}")
+                    s.deaths.forEachIndexed { i, d -> if (i > 0) segs += clip("y"); segs += name(d) }
+                }
                 s.deaths.forEach { d ->
                     append(if (m.options.revealOnDeath) " ${m.names[d]} era ${m.roles[d].label}." else " Su rol queda en secreto.")
+                    if (m.options.revealOnDeath) { if (s.deaths.size > 1) segs += name(d); segs += era(d) }
                 }
-                sceneLines()?.let { (head, who) ->
+                if (s.deaths.isNotEmpty() && !m.options.revealOnDeath) segs += clip("rol_secreto")
+                sceneParts()?.let { sp ->
+                    val (head, who) = sceneLines()!!
                     append(" $head ")
                     append(who.joinToString("; "))
                     append(". Al menos uno de ellos es lobo.")
+                    val sc = sp.scene
+                    segs += clip(when {
+                        sc.victim >= 0 && !sc.saved -> "escena_muerto_${sp.place}"
+                        sc.victim >= 0 -> "escena_salvado_${sp.place}"
+                        else -> "escena_ruidos_${sp.place}"
+                    })
+                    segs += clip("escena_cerca")
+                    sc.suspects.forEachIndexed { i, p -> segs += name(p); segs += clip("act_${sp.acts[i]}") }
+                    segs += clip("escena_final")
                 }
-                if (m.pendingHunter < 0 && m.winner == null) append(" Ahora, el pueblo debe discutir.")
+                if (m.pendingHunter < 0 && m.winner == null) { append(" Ahora, el pueblo debe discutir."); segs += clip("discutir") }
             }
-            Screen.Hunter -> if (m.pendingHunter >= 0) "${m.names[m.pendingHunter]} era el cazador. Antes de morir, se lleva a alguien con él." else null
+            Screen.Hunter -> if (m.pendingHunter >= 0) {
+                segs += name(m.pendingHunter); segs += clip("cazador")
+                "${m.names[m.pendingHunter]} era el cazador. Antes de morir, se lleva a alguien con él."
+            } else null
             is Screen.Eliminated -> when {
-                s.player < 0 -> "El pueblo no eliminó a nadie. Todos a dormir… y que tengan cuidado."
-                s.cause == Cause.CAZADOR -> "${m.names[s.player]} cayó por el disparo del cazador." +
-                    if (m.options.revealOnDeath) " Era ${m.roles[s.player].label}." else ""
-                m.roles[s.player] == Role.BUFON -> "El pueblo eliminó a ${m.names[s.player]}… ¡y era el Bufón! Eso era justo lo que quería."
-                else -> "El pueblo eliminó a ${m.names[s.player]}." + if (m.options.revealOnDeath) " Era ${m.roles[s.player].label}." else ""
+                s.player < 0 -> { segs += clip("nadie_eliminado"); "El pueblo no eliminó a nadie. Todos a dormir… y que tengan cuidado." }
+                s.cause == Cause.CAZADOR -> {
+                    segs += clip("disparo"); segs += name(s.player)
+                    if (m.options.revealOnDeath) segs += era(s.player)
+                    "${m.names[s.player]} cayó por el disparo del cazador." +
+                        if (m.options.revealOnDeath) " Era ${m.roles[s.player].label}." else ""
+                }
+                m.roles[s.player] == Role.BUFON -> {
+                    segs += clip("eliminado"); segs += name(s.player); segs += clip("eliminado_bufon")
+                    "El pueblo eliminó a ${m.names[s.player]}… ¡y era el Bufón! Eso era justo lo que quería."
+                }
+                else -> {
+                    segs += clip("eliminado"); segs += name(s.player)
+                    if (m.options.revealOnDeath) segs += era(s.player)
+                    "El pueblo eliminó a ${m.names[s.player]}." + if (m.options.revealOnDeath) " Era ${m.roles[s.player].label}." else ""
+                }
             }
-            Screen.End -> (if (m.winner == Team.LOBOS) "¡Ganan los lobos! El pueblo ha caído." else "¡Gana el pueblo! Ya no quedan lobos.") +
-                (if (m.bufonWon) " Y el Bufón también ganó." else "")
+            Screen.End -> {
+                segs += clip(if (m.winner == Team.LOBOS) "ganan_lobos" else "gana_pueblo")
+                if (m.bufonWon) segs += clip("bufon_gano")
+                (if (m.winner == Team.LOBOS) "¡Ganan los lobos! El pueblo ha caído." else "¡Gana el pueblo! Ya no quedan lobos.") +
+                    (if (m.bufonWon) " Y el Bufón también ganó." else "")
+            }
             else -> null
-        }
+        } ?: return null
+        return Voz(text, segs)
     }
 
     /** Registra la acción del turno y devuelve lo que vio la Vidente, si aplica. */
@@ -423,8 +465,11 @@ class Game(context: Context) {
             "Amaneció, y faltaba $who.",
             "Los lobos estuvieron de cacería: $who no amaneció.",
         )
-        return lines[(m.night + deaths.first()) % lines.size]
+        return lines[dawnLine(deaths)]
     }
+
+    /** Cuál de las 4 frases de amanecer toca (la misma en pantalla y en la voz). */
+    fun dawnLine(deaths: List<Int>): Int = ((match?.night ?: 0) + (deaths.firstOrNull() ?: 0)) % 4
 
     // ---------- Modo Historia ----------
 
@@ -437,18 +482,28 @@ class Game(context: Context) {
     fun lastScene(): Event.Scene? = match?.log?.lastOrNull { it is Event.Scene } as? Event.Scene
 
     /** Narración de la escena del crimen; usa la noche como semilla para que no cambie al girar la pantalla. */
-    fun sceneLines(): Pair<String, List<String>>? {
+    /** Lugar y actividades de la escena de anoche (índices), iguales en pantalla y en la voz. */
+    class SceneParts(val scene: Event.Scene, val place: Int, val acts: List<Int>)
+
+    fun sceneParts(): SceneParts? {
         val m = match ?: return null
         val sc = lastScene() ?: return null
         val r = java.util.Random(m.night * 7919L + sc.suspects.sum())
-        val place = places[r.nextInt(places.size)]
+        val place = r.nextInt(places.size)
+        return SceneParts(sc, place, activities.indices.shuffled(r))
+    }
+
+    fun sceneLines(): Pair<String, List<String>>? {
+        val m = match ?: return null
+        val sp = sceneParts() ?: return null
+        val sc = sp.scene
+        val place = places[sp.place]
         val head = when {
             sc.victim >= 0 && !sc.saved -> "Encontraron a ${m.names[sc.victim]} $place."
             sc.victim >= 0 -> "Hubo un ataque $place, pero alguien salvó a la víctima."
             else -> "Anoche hubo ruidos extraños $place."
         }
-        val acts = activities.shuffled(r)
-        val who = sc.suspects.mapIndexed { i, p -> "${m.names[p]}, ${acts[i]}" }
+        val who = sc.suspects.mapIndexed { i, p -> "${m.names[p]}, ${activities[sp.acts[i]]}" }
         return "$head Esa noche estuvieron cerca:" to who
     }
 
