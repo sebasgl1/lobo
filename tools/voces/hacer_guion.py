@@ -108,7 +108,7 @@ for n in compuestos + nombres + apodos:
 AMIGOS = ["Sebastián", "Sebas", "Adriana", "Adri", "Santiago", "Santi", "Caterine", "Kate", "Angie", "Lisette",
           "Pipe", "Felipe", "Andrés", "Dres", "Sara", "Sarita", "Osaris", "Dani", "Daniel", "José", "Sofía", "Sofi",
           "Samuel", "Samu", "Mariana", "Mari", "Juan Pablo", "Juanpis", "Juana", "Juanita",
-          "Cadavid", "Cristian", "Krix", "Cyd", "Berto", "Patiño", "Yita"]
+          "Cadavid", "Cristian", "Krix", "Cyd", "Berto", "Patiño", "Yita", "Kathe"]
 for n in AMIGOS:
     if n.lower() not in seen:
         seen.add(n.lower()); N.append(n)

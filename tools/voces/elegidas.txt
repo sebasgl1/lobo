@@ -124,4 +124,4 @@ n_krix	R
 n_cyd	R
 n_berto	2
 n_patino	2
-n_yita	R
+n_yita	Rn_angie	17
