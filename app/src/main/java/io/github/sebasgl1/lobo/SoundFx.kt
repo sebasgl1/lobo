@@ -416,11 +416,13 @@ class SoundFx(private val ctx: Context) {
         }
     }
 
-    /** Alguien se salvó: campanita mágica y, si hay voz en español, "¡Está vivo! ¡Está vivo!". */
+    /** Alguien se salvó: campanita mágica y "¡Está vivo! ¡Está vivo!" (grabado, o con la voz de Android). */
     fun alive() {
         if (!enabled) return
         fx(Fx.SALVADO)
-        if (ttsReady) main.postDelayed({
+        if ("esta_vivo" in clips) {
+            scope.launch { delay(700); if (enabled) say(Voz.clip("¡Está vivo! ¡Está vivo!", "esta_vivo")) }
+        } else if (ttsReady) main.postDelayed({
             if (enabled) runCatching {
                 tts?.setPitch(1.05f)
                 tts?.setSpeechRate(1.0f)
