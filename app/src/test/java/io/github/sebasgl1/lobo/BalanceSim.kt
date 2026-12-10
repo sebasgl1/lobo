@@ -19,6 +19,7 @@ import kotlin.math.abs
  */
 class BalanceSim {
     private val games = (System.getenv("LOBO_SIM_GAMES") ?: "3000").toInt()
+    private var bufonWins = 0
 
     /** Una partida simulada; devuelve true si gana el pueblo. */
     private fun play(n: Int, setup: RoleSetup, story: Boolean, town: Double, wolf: Double, rng: Random): Boolean {
@@ -106,6 +107,7 @@ class BalanceSim {
             m.vote(target)
             hunter()
         }
+        if (m.bufonWon) bufonWins++
         return m.winner == Team.PUEBLO
     }
 
@@ -139,7 +141,7 @@ class BalanceSim {
                 val recLo = rate(n, rec, story, 0.2, 0.8, seed + 2)
                 // Todas las combinaciones válidas (siempre con Vidente, que es la base del juego)
                 val cands = mutableListOf<RoleSetup>()
-                for (l in 1..4) for (doc in listOf(false, true)) for (caz in listOf(false, true))
+                for (l in 1..5) for (doc in listOf(false, true)) for (caz in listOf(false, true))
                     for (sab in if (story) listOf(false, true) else listOf(false)) {
                         val s = RoleSetup(l, vidente = true, doctor = doc, cazador = caz, saboteador = sab)
                         if (Rules.setupError(n, s) == null) cands.add(s)
@@ -155,8 +157,9 @@ class BalanceSim {
         for (n in listOf(6, 8, 10, 12)) {
             val rec = Rules.recommended(n)
             val a = rate(n, rec, false, 0.5, 0.5, 99L + n)
+            bufonWins = 0
             val b = rate(n, rec.copy(bufon = true), false, 0.5, 0.5, 99L + n)
-            out.appendLine("n=$n: pueblo sin Bufón ${"%.0f".format(a)}% · con Bufón ${"%.0f".format(b)}%")
+            out.appendLine("n=$n: pueblo sin Bufón ${"%.0f".format(a)}% · con Bufón ${"%.0f".format(b)}% · el Bufón gana ${"%.0f".format(100.0 * bufonWins / games)}%")
         }
         File("build").mkdirs()
         File("build/simulaciones.txt").writeText(out.toString())
