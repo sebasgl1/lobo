@@ -70,7 +70,7 @@ class Game(context: Context) {
     var voteLog by mutableStateOf(prefs.getBoolean("voteLog", false))
     var sound by mutableStateOf(prefs.getBoolean("sound", true))
     var narrator by mutableStateOf(prefs.getBoolean("narrator", false))
-    /** Modo Historia: aliado secreto de los lobos (recomendado desde 7 jugadores, salvo con 12). */
+    /** Modo Historia: aliado secreto de los lobos (recomendado desde 7 jugadores, salvo con 10 y 12). */
     var saboteador by mutableStateOf(prefs.getBoolean("saboteador", false))
     /** Rol opcional: gana si el pueblo lo elimina. */
     var bufon by mutableStateOf(prefs.getBoolean("bufon", false))
