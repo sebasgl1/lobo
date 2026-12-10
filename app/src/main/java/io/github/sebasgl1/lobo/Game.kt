@@ -43,6 +43,9 @@ enum class Stage { AFTER_DAWN, AFTER_VOTE }
 
 data class PlayerStats(val played: Int, val wins: Int, val wolfGames: Int, val wolfWins: Int)
 
+/** Una fila del marcador de la sesión. */
+data class SessionRow(val name: String, val points: Int, val wins: Int, val games: Int)
+
 class Game(context: Context) {
     private val prefs = context.getSharedPreferences("lobo", Context.MODE_PRIVATE)
     private val rng = SecureRandom()
@@ -71,6 +74,8 @@ class Game(context: Context) {
     var saboteador by mutableStateOf(prefs.getBoolean("saboteador", false))
     /** Rol opcional: gana si el pueblo lo elimina. */
     var bufon by mutableStateOf(prefs.getBoolean("bufon", false))
+    /** Jugar por puntos: cada partida suma al marcador de la sesión (ganar, sobrevivir y jugadas buenas). */
+    var scoring by mutableStateOf(prefs.getBoolean("scoring", false))
     /** Solo para las pruebas automáticas: el narrador no espera ni habla. */
     val fastNarrator = prefs.getBoolean("fastNarrator", false)
 
@@ -156,7 +161,7 @@ class Game(context: Context) {
             .putBoolean("story", story).putInt("witnessEvery", witnessEvery).putBoolean("corruption", corruption)
             .putBoolean("accusation", accusation).putBoolean("anonSuspicions", anonSuspicions).putBoolean("voteLog", voteLog)
             .putBoolean("sound", sound).putBoolean("narrator", narrator)
-            .putBoolean("saboteador", saboteador).putBoolean("bufon", bufon)
+            .putBoolean("saboteador", saboteador).putBoolean("bufon", bufon).putBoolean("scoring", scoring)
             .apply()
     }
 
@@ -436,7 +441,10 @@ class Game(context: Context) {
     private fun finish() {
         val m = match ?: return
         val w = m.winner ?: return
-        if (!prefs.getBoolean("recorded", false)) recordStats(m, w)
+        if (!prefs.getBoolean("recorded", false)) {
+            recordStats(m, w)
+            if (scoring) recordSession(m)
+        }
         prefs.edit().putBoolean("recorded", true).apply()
         go(Screen.End)
     }
@@ -612,6 +620,39 @@ class Game(context: Context) {
     }
 
     fun resetStats() { prefs.edit().remove("stats").apply(); version++ }
+
+    // ---------- Marcador de la sesión (jugar por puntos) ----------
+
+    /** Puntos de la partida que acaba de terminar. */
+    fun matchScore(): List<ScoreLine> = match?.let { Scoring.score(it) } ?: emptyList()
+
+    /** Partidas jugadas en la sesión y el marcador, de más a menos puntos (empate: más victorias). */
+    fun loadSession(): Pair<Int, List<SessionRow>> = try {
+        val o = JSONObject(prefs.getString("session", "{}") ?: "{}")
+        val p = o.optJSONObject("players") ?: JSONObject()
+        val rows = p.keys().asSequence().map { k ->
+            val v = p.getString(k).split(",").map { it.toInt() }
+            SessionRow(k, v[0], v[1], v[2])
+        }.sortedWith(compareByDescending<SessionRow> { it.points }.thenByDescending { it.wins }).toList()
+        o.optInt("games", 0) to rows
+    } catch (e: Exception) {
+        0 to emptyList()
+    }
+
+    private fun recordSession(m: Match) {
+        val (games, rows) = loadSession()
+        val all = rows.associateBy { it.name }.toMutableMap()
+        Scoring.score(m).forEach { line ->
+            val n = m.names[line.player]
+            val r = all[n] ?: SessionRow(n, 0, 0, 0)
+            all[n] = SessionRow(n, r.points + line.total, r.wins + if (m.isWinner(line.player)) 1 else 0, r.games + 1)
+        }
+        val p = JSONObject()
+        all.values.forEach { p.put(it.name, "${it.points},${it.wins},${it.games}") }
+        prefs.edit().putString("session", JSONObject().put("games", games + 1).put("players", p).toString()).apply()
+    }
+
+    fun resetSession() { prefs.edit().remove("session").apply(); version++ }
 
     private fun loadHistory(): Map<String, String> = try {
         val o = JSONObject(prefs.getString("history", "{}") ?: "{}")

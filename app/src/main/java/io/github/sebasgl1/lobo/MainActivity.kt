@@ -722,6 +722,17 @@ fun SetupScreen(game: Game) {
                 SwitchRow("Primera noche tranquila", "La primera noche nadie muere; solo actúa la Vidente", game.quietFirstNight) { game.quietFirstNight = it; game.saveConfig() }
                 SwitchRow("Ronda de acusación", "Antes de votar, todos señalan y los dos más señalados se defienden", game.accusation, tag = "accusation") { game.accusation = it; game.saveConfig() }
                 SwitchRow("Registro de votos", "Después de votar, anotar quién votó por quién", game.voteLog) { game.voteLog = it; game.saveConfig() }
+                SwitchRow("🏆 Jugar por puntos", "Marcador de la sesión: ganar, sobrevivir y las buenas jugadas suman puntos" +
+                    if (game.scoring && !game.voteLog) ". Con registro de votos también se premia votar por un lobo" else "",
+                    game.scoring, tag = "scoring") { game.scoring = it; game.saveConfig() }
+                if (game.scoring) {
+                    @Suppress("UNUSED_VARIABLE") val r = game.version
+                    val (games, _) = game.loadSession()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Muted(if (games == 0) "Sesión nueva" else "Sesión en curso: $games ${if (games == 1) "partida" else "partidas"}", Modifier.weight(1f))
+                        if (games > 0) TextButton(onClick = { game.resetSession() }) { Text("Nueva sesión", color = Gold) }
+                    }
+                }
                 if (!game.narrator) Row(
                     Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1410,6 +1421,7 @@ fun EndScreen(game: Game) {
                 Text("${m.roles[i].emoji} ${m.roles[i].label}" + if (m.isWinner(i)) " 🏆" else "", color = roleColor(m.roles[i]), fontWeight = FontWeight.SemiBold)
             }
         }
+        if (game.scoring) ScoreBoard(game, m)
         val sus = game.suspicions()
         if (sus.isNotEmpty()) {
             SectionTitle("Lo que pensaba el pueblo")
@@ -1420,6 +1432,36 @@ fun EndScreen(game: Game) {
             Text(line, fontSize = 15.sp, modifier = Modifier.padding(vertical = 3.dp),
                 fontWeight = if (line.startsWith("🌙") || line.startsWith("☀️")) FontWeight.Bold else FontWeight.Normal)
         }
+    }
+}
+
+/** Puntos de la partida y marcador de la sesión (solo si se juega por puntos). */
+@Composable
+private fun ScoreBoard(game: Game, m: Match) {
+    @Suppress("UNUSED_VARIABLE") val r = game.version
+    SectionTitle("Puntos de esta partida")
+    game.matchScore().sortedByDescending { it.total }.forEach { line ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(m.names[line.player], fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("+${line.total}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (line.total > 0) Gold else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (line.parts.isNotEmpty()) Muted(line.parts.joinToString(" · ") { "${it.label} +${it.points}" })
+        }
+    }
+    val (games, rows) = game.loadSession()
+    if (rows.isNotEmpty()) {
+        SectionTitle("Marcador · $games ${if (games == 1) "partida" else "partidas"}")
+        rows.forEachIndexed { k, row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (k == 0) "👑" else "${k + 1}.", fontSize = 17.sp, modifier = Modifier.width(36.dp))
+                Text(row.name, fontSize = 17.sp, fontWeight = if (k == 0) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Muted("${row.wins}🏆 ")
+                Text("${row.points} pts", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Gold)
+            }
+        }
+        TextButton(onClick = { game.resetSession() }) { Text("Empezar sesión nueva") }
     }
 }
 

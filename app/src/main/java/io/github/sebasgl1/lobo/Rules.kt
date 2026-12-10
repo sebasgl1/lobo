@@ -501,3 +501,74 @@ class Match(
         log.addAll(events)
     }
 }
+
+/** Un motivo de puntos en el marcador ("Ganó el pueblo", +2). */
+data class ScorePart(val label: String, val points: Int)
+
+/** Puntos de un jugador en una partida, con el detalle. */
+data class ScoreLine(val player: Int, val parts: List<ScorePart>) {
+    val total get() = parts.sumOf { it.points }
+}
+
+/**
+ * Marcador opcional por partida (para jugar varias partidas en una sesión y ver quién suma más).
+ * Ganar vale más a quien es minoría: los lobos son menos, así que ganan más por victoria.
+ */
+object Scoring {
+    const val WIN_PUEBLO = 2
+    const val WIN_LOBOS = 4
+    const val BUFON = 5
+    const val SURVIVE = 1
+    const val SEER_WOLF = 1
+    const val DOCTOR_SAVE = 1
+    const val HUNTER_WOLF = 2
+    const val WITNESS_WOLF = 1
+    const val VOTE_WOLF = 1
+    const val FOOLED = 1
+
+    fun score(m: Match): List<ScoreLine> {
+        val parts = m.names.indices.map { mutableListOf<ScorePart>() }
+        fun add(p: Int, label: String, pts: Int) { if (p in parts.indices) parts[p].add(ScorePart(label, pts)) }
+        fun evil(p: Int) = m.roles[p].team == Team.LOBOS
+        /** Del pueblo de verdad (el Bufón juega para él mismo). */
+        fun good(p: Int) = m.roles[p].team == Team.PUEBLO && m.roles[p] != Role.BUFON
+        val winner = m.winner
+
+        // Por ganar
+        m.names.indices.forEach { p ->
+            when {
+                m.roles[p] == Role.BUFON -> if (m.bufonWon) add(p, "🃏 Logró que lo eliminaran", BUFON)
+                winner == Team.LOBOS && evil(p) -> add(p, "🐺 Ganaron los lobos", WIN_LOBOS)
+                winner == Team.PUEBLO && good(p) -> add(p, "👨‍🌾 Ganó el pueblo", WIN_PUEBLO)
+            }
+            if (winner != null && m.alive[p] && m.roles[p] != Role.BUFON && m.roles[p].team == winner) add(p, "❤️ Sobrevivió", SURVIVE)
+        }
+
+        // Por jugadas
+        var lastVoted = -1
+        val votedOut = mutableSetOf<Int>()
+        val witnessSaw = mutableListOf<Pair<Int, Int>>()   // testigo → lobo que vio
+        val wolves = m.names.indices.filter { evil(it) }
+        for (e in m.log) when (e) {
+            is Event.Seen -> if (e.isWolf) add(e.seer, "🔮 Descubrió a un lobo", SEER_WOLF)
+            is Event.Saved -> add(m.holder(Role.DOCTOR), "🩺 Salvó a alguien", DOCTOR_SAVE)
+            is Event.Witness -> if (!e.corrupted) listOf(e.a, e.b).firstOrNull { m.isWolf(it) }?.let { witnessSaw.add(e.witness to it) }
+            is Event.Died -> {
+                lastVoted = if (e.cause == Cause.VOTO) e.player else -1
+                when (e.cause) {
+                    Cause.CAZADOR -> if (evil(e.player)) add(m.holder(Role.CAZADOR), "🏹 Su flecha mató a un lobo", HUNTER_WOLF)
+                    Cause.VOTO -> {
+                        votedOut.add(e.player)
+                        if (good(e.player)) wolves.forEach { add(it, "🎭 El pueblo eliminó a un inocente", FOOLED) }
+                    }
+                    Cause.LOBOS -> {}
+                }
+            }
+            is Event.VoteCast -> if (e.target == lastVoted && evil(e.target) && good(e.voter)) add(e.voter, "🗳️ Votó por un lobo", VOTE_WOLF)
+            is Event.Night, is Event.Day -> lastVoted = -1
+            else -> {}
+        }
+        witnessSaw.distinct().forEach { (w, wolf) -> if (wolf in votedOut && good(w)) add(w, "🕯️ El lobo que vio cayó", WITNESS_WOLF) }
+        return parts.mapIndexed { p, l -> ScoreLine(p, l.groupBy { it.label }.map { (k, v) -> ScorePart(if (v.size > 1) "$k ×${v.size}" else k, v.sumOf { it.points }) }) }
+    }
+}
