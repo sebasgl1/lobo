@@ -718,7 +718,7 @@ fun SetupScreen(game: Game) {
                 }
 
                 SectionTitle("Opciones")
-                SwitchRow("Revelar el rol al morir", "Si se apaga, el juego es más difícil", game.revealOnDeath) { game.revealOnDeath = it; game.saveConfig() }
+                SwitchRow("Revelar el rol al morir", "Con narrador, los roles muertos ya no se llaman de noche. Si se apaga, es más difícil", game.revealOnDeath) { game.revealOnDeath = it; game.saveConfig() }
                 SwitchRow("Primera noche tranquila", "La primera noche nadie muere; solo actúa la Vidente", game.quietFirstNight) { game.quietFirstNight = it; game.saveConfig() }
                 SwitchRow("Ronda de acusación", "Antes de votar, todos señalan y los dos más señalados se defienden", game.accusation, tag = "accusation") { game.accusation = it; game.saveConfig() }
                 SwitchRow("Registro de votos", "Después de votar, anotar quién votó por quién", game.voteLog) { game.voteLog = it; game.saveConfig() }

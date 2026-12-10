@@ -52,7 +52,7 @@ class NarratorTest {
     }
 
     @Test fun rolesMuertosSeLlamanIgualConTurnoSimulado() {
-        val m = match(Options(story = true, narrator = true))
+        val m = match(Options(story = true, narrator = true, revealOnDeath = false))
         m.startNight()
         m.act(m.packActor(), 3)                // los lobos matan al doctor
         m.resolveDawn()
@@ -63,6 +63,20 @@ class NarratorTest {
         assertEquals(-1, st.first { it.call == Call.TESTIGO }.actor)
         assertEquals(-1, m.witness)
         assertEquals(2, st.first { it.call == Call.VIDENTE }.actor)
+    }
+
+    @Test fun conRolReveladoLosMuertosNoSeLlaman() {
+        val m = match(Options(story = true, narrator = true, revealOnDeath = true))
+        m.startNight()
+        m.act(m.packActor(), 3)                // los lobos matan al doctor
+        m.resolveDawn()
+        m.vote(4)                               // el pueblo elimina al testigo
+        m.startNight()
+        assertEquals(listOf(Call.INTRO, Call.LOBOS, Call.VIDENTE, Call.AMANECER), calls(m))
+        m.resolveDawn()
+        m.vote(2)                               // y luego a la vidente
+        m.startNight()
+        assertEquals(listOf(Call.INTRO, Call.LOBOS, Call.AMANECER), calls(m))
     }
 
     @Test fun primeraNocheTranquilaNoLlamaAlDoctor() {
@@ -93,7 +107,7 @@ class NarratorTest {
             val nm = (1..n).map { "J$it" }
             val story = rng.nextBoolean()
             val opts = Options(story = story, narrator = true, witnessEvery = rng.nextInt(3), corruption = rng.nextBoolean(),
-                quietFirstNight = rng.nextBoolean())
+                quietFirstNight = rng.nextBoolean(), revealOnDeath = rng.nextBoolean())
             val setup = Rules.recommended(n).copy(testigo = story && opts.witnessEvery > 0)
             val m = Match(nm, Rules.assignRoles(nm, setup, emptyMap(), rng), opts, rng)
             var guard = 0
@@ -101,6 +115,8 @@ class NarratorTest {
                 assertTrue("partida $g no termina", guard++ < 3 * n)
                 m.startNight()
                 for (st in m.narratorSteps()) {
+                    if (opts.revealOnDeath && st.call in listOf(Call.DOCTOR, Call.VIDENTE))
+                        assertTrue("con rol revelado se llama a un muerto", st.actor >= 0)
                     if (st.actor < 0) continue
                     assertTrue("actúa un muerto", m.alive[st.actor])
                     when (st.call) {

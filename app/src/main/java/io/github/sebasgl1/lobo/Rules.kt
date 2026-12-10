@@ -301,16 +301,19 @@ class Match(
     }
 
     /**
-     * Guion de la noche con narrador. Se llama a todos los roles que hay en la partida, aunque estén
-     * muertos (con turno simulado), para que nadie sepa quién murió por los llamados.
+     * Guion de la noche con narrador. Si el rol queda en secreto al morir, se llama a todos los roles
+     * aunque estén muertos (con turno simulado), para que nadie sepa quién murió por los llamados.
+     * Si se revela el rol al morir, ya todos saben quién murió: los roles muertos no se llaman.
      */
     fun narratorSteps(): List<NarratorStep> {
         fun actorOf(r: Role): Int = holder(r).let { if (it >= 0 && alive[it]) it else -1 }
+        /** El rol está en la partida y hay que llamarlo (vivo, o muerto pero en secreto). */
+        fun call(r: Role): Boolean = holder(r).let { it >= 0 && (alive[it] || !options.revealOnDeath) }
         val out = mutableListOf(NarratorStep(Call.INTRO, -1))
         out.add(NarratorStep(Call.LOBOS, packActor()))
-        if (holder(Role.DOCTOR) >= 0 && !isQuietNight) out.add(NarratorStep(Call.DOCTOR, actorOf(Role.DOCTOR)))
-        if (holder(Role.VIDENTE) >= 0) out.add(NarratorStep(Call.VIDENTE, actorOf(Role.VIDENTE)))
-        if (holder(Role.TESTIGO) >= 0 && isWitnessNight) out.add(NarratorStep(Call.TESTIGO, if (witness >= 0) witness else -1))
+        if (call(Role.DOCTOR) && !isQuietNight) out.add(NarratorStep(Call.DOCTOR, actorOf(Role.DOCTOR)))
+        if (call(Role.VIDENTE)) out.add(NarratorStep(Call.VIDENTE, actorOf(Role.VIDENTE)))
+        if (call(Role.TESTIGO) && isWitnessNight) out.add(NarratorStep(Call.TESTIGO, if (witness >= 0) witness else -1))
         out.add(NarratorStep(Call.AMANECER, -1))
         return out
     }
