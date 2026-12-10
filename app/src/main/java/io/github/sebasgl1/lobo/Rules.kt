@@ -86,19 +86,38 @@ data class DawnResult(val deaths: List<Int>, val saved: Boolean, val scene: List
 object Rules {
     const val MIN_PLAYERS = 5
 
-    fun recommended(n: Int): RoleSetup = RoleSetup(
-        lobos = when { n <= 5 -> 1; n <= 9 -> 2; n <= 15 -> 3; else -> 4 },
-        vidente = n >= 5,
-        doctor = n >= 6,
-        cazador = n >= 8,
-    )
+    /**
+     * Reparto recomendado del Modo Clásico, escogido con el simulador de balance (BalanceSim, 10.000 partidas
+     * por reparto) como el más cercano a que pueblo y lobos ganen la mitad de las veces con habilidad media.
+     * Siempre hay Vidente. Con 6 jugadores ningún reparto llega a 50/50 (el mejor da 38%).
+     */
+    fun recommended(n: Int): RoleSetup = when {
+        n <= 5 -> RoleSetup(1, vidente = true, doctor = true, cazador = false)
+        n <= 8 -> RoleSetup(2, vidente = true, doctor = true, cazador = true)
+        n == 9 -> RoleSetup(2, vidente = true, doctor = true, cazador = false)
+        n == 10 -> RoleSetup(2, vidente = true, doctor = false, cazador = true)
+        n == 11 -> RoleSetup(2, vidente = true, doctor = true, cazador = false)
+        n <= 15 -> RoleSetup(3, vidente = true, doctor = true, cazador = true)
+        n == 16 -> RoleSetup(3, vidente = true, doctor = false, cazador = false)
+        else -> RoleSetup(4, vidente = true, doctor = true, cazador = true)
+    }
 
     /**
-     * Reparto recomendado para el Modo Historia, para que pueblo y lobos ganen parecido (simulaciones: 44–58%).
-     * Desde 8 jugadores hay un Saboteador y desde 12 un lobo más.
+     * Reparto recomendado del Modo Historia (mismo simulador). La escena del crimen y el testigo ayudan al
+     * pueblo, así que el Saboteador aparece desde 7 jugadores y el 4º lobo desde 15.
      */
-    fun recommendedStory(n: Int): RoleSetup = recommended(n).let { r ->
-        r.copy(lobos = r.lobos + if (n >= 12) 1 else 0, saboteador = n >= 8)
+    fun recommendedStory(n: Int): RoleSetup = when {
+        n <= 5 -> RoleSetup(1, vidente = true, doctor = false, cazador = false)
+        n == 6 -> RoleSetup(2, vidente = true, doctor = true, cazador = false)
+        n <= 8 -> RoleSetup(2, vidente = true, doctor = true, cazador = true, saboteador = true)
+        n == 9 -> RoleSetup(2, vidente = true, doctor = true, cazador = false, saboteador = true)
+        n <= 11 -> RoleSetup(3, vidente = true, doctor = true, cazador = true, saboteador = true)
+        n == 12 -> RoleSetup(3, vidente = true, doctor = false, cazador = true)
+        n == 13 -> RoleSetup(3, vidente = true, doctor = true, cazador = false, saboteador = true)
+        n == 14 -> RoleSetup(3, vidente = true, doctor = false, cazador = true, saboteador = true)
+        n == 15 -> RoleSetup(4, vidente = true, doctor = true, cazador = true, saboteador = true)
+        n == 16 -> RoleSetup(4, vidente = true, doctor = true, cazador = false, saboteador = true)
+        else -> RoleSetup(4, vidente = true, doctor = true, cazador = true, saboteador = true)
     }
 
     /** Sospechosos en la escena del crimen: 3 en grupos pequeños, 4 desde 7 jugadores. */

@@ -33,10 +33,12 @@ class RulesTest {
     }
 
     @Test fun repartoRecomendado() {
-        assertEquals(RoleSetup(1, true, false, false), Rules.recommended(5))
-        assertEquals(RoleSetup(2, true, true, false), Rules.recommended(7))
+        assertEquals(RoleSetup(1, true, true, false), Rules.recommended(5))
+        assertEquals(RoleSetup(2, true, true, true), Rules.recommended(7))
         assertEquals(RoleSetup(2, true, true, true), Rules.recommended(8))
+        assertEquals(RoleSetup(2, true, false, true), Rules.recommended(10))
         assertEquals(RoleSetup(3, true, true, true), Rules.recommended(12))
+        assertEquals(RoleSetup(3, true, false, false), Rules.recommended(16))
         for (n in 5..20) assertNull("n=$n", Rules.setupError(n, Rules.recommended(n)))
         assertTrue(Rules.setupError(4, Rules.recommended(4)) != null)
         assertTrue(Rules.setupError(6, RoleSetup(3, true, false, false)) != null)

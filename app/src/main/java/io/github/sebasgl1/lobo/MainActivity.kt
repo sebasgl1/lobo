@@ -546,9 +546,9 @@ fun HowToScreen(game: Game) {
             "🕵️ Cómo encontrar al lobo" to "Miren a quién matan los lobos (suelen ir por quien los acusa). Si nadie murió, el Doctor acertó. La Vidente sabe la verdad, pero si lo dice muy pronto la matan. Cuando cae un lobo, revisen quién lo defendió. Quien nunca acusa a nadie también es sospechoso.",
             "📖 Modo Historia: la escena" to "Cada mañana la app cuenta quiénes estuvieron cerca del crimen: 3 personas, o 4 si son 7 jugadores o más. Al menos uno es lobo… pero los lobos escogen a un inocente para incriminarlo, que también aparece.",
             "🕯️ Modo Historia: el testigo" to "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Solo él lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres.",
-            "🗡️ Saboteador" to "En Modo Historia desde 8 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.",
+            "🗡️ Saboteador" to "En Modo Historia desde 7 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.",
             "🃏 Bufón (opcional)" to "Gana si el pueblo lo elimina en una votación; la partida sigue sin él. Si lo matan de noche o lo dispara el cazador, pierde. Cuidado con votar al que parece demasiado culpable.",
-            "⚖️ Balance" to "El Modo Historia se ajusta solo según cuántos jueguen (escena, testigo, Saboteador y lobos) para que pueblo y lobos ganen más o menos la mitad de las veces.",
+            "⚖️ Balance" to "El reparto recomendado de cada modo se escogió simulando miles de partidas por cada número de jugadores, para que pueblo y lobos ganen más o menos la mitad de las veces. En Modo Historia también se ajustan la escena, el testigo y el Saboteador.",
             "🎙️ Modo narrador" to "El celular queda en el centro de la mesa y una voz hace de narrador, como en el juego de siempre: todos cierran los ojos y solo abre los ojos el rol que llaman, que toca su elección en la pantalla. Sirve con Clásico y con Historia.",
             "🤫 Para no delatarse" to "El narrador llama a todos los roles aunque ya hayan muerto, y cada turno dura parecido. Mientras sea de noche, golpeen suavemente la mesa con los dedos para tapar los toques en la pantalla.",
             "🕯️ Testigo (con narrador)" to "En Modo Historia con narrador, el testigo es un rol fijo: algunas noches el narrador lo despierta y le muestra a dos personas, una es lobo. Si dos dicen ser el Testigo, uno miente.",
@@ -654,7 +654,7 @@ fun SetupScreen(game: Game) {
                     }
                     SwitchRow(
                         "🗡️ Saboteador",
-                        "Aliado secreto de los lobos: ellos no saben quién es y la Vidente lo ve inocente. Recomendado desde 8 jugadores",
+                        "Aliado secreto de los lobos: ellos no saben quién es y la Vidente lo ve inocente. Recomendado desde 7 jugadores",
                         game.saboteador, tag = "saboteador",
                     ) { game.saboteador = it; game.saveConfig() }
                     SwitchRow("💰 Los lobos pueden comprar un testigo", "Una vez por partida, el testigo de la noche siguiente ve a dos inocentes", game.corruption) { game.corruption = it; game.saveConfig() }

@@ -13,10 +13,12 @@ class BalanceTest {
 
     @Test fun repartoRecomendadoDelModoHistoria() {
         assertFalse(Rules.recommendedStory(6).saboteador)
-        assertFalse(Rules.recommendedStory(7).saboteador)
+        assertTrue(Rules.recommendedStory(7).saboteador)
         assertTrue(Rules.recommendedStory(8).saboteador)
-        assertEquals(Rules.recommended(10).lobos, Rules.recommendedStory(10).lobos)
-        assertEquals(Rules.recommended(12).lobos + 1, Rules.recommendedStory(12).lobos)
+        assertEquals(3, Rules.recommendedStory(12).lobos)
+        assertEquals(4, Rules.recommendedStory(15).lobos)
+        assertEquals(4, Rules.recommendedStory(16).lobos)
+        for (n in 5..20) assertNull("n=$n", Rules.setupError(n, Rules.recommendedStory(n)))
         assertEquals(3, Rules.sceneSize(6)); assertEquals(4, Rules.sceneSize(7)); assertEquals(4, Rules.sceneSize(10))
     }
 
@@ -109,7 +111,7 @@ class BalanceTest {
             val s = Rules.recommendedStory(n).copy(bufon = true)
             assertNull(Rules.setupError(n, s))
             val r = Rules.assignRoles(nm, s, emptyMap(), rng)
-            assertEquals(1, r.count { it == Role.SABOTEADOR }); assertEquals(1, r.count { it == Role.BUFON })
+            assertEquals(if (s.saboteador) 1 else 0, r.count { it == Role.SABOTEADOR }); assertEquals(1, r.count { it == Role.BUFON })
             assertEquals(s.lobos, r.count { it == Role.LOBO })
         }
     }

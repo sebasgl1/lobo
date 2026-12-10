@@ -70,7 +70,7 @@ class Game(context: Context) {
     var voteLog by mutableStateOf(prefs.getBoolean("voteLog", false))
     var sound by mutableStateOf(prefs.getBoolean("sound", true))
     var narrator by mutableStateOf(prefs.getBoolean("narrator", false))
-    /** Modo Historia: aliado secreto de los lobos (recomendado desde 8 jugadores). */
+    /** Modo Historia: aliado secreto de los lobos (recomendado desde 7 jugadores, salvo con 12). */
     var saboteador by mutableStateOf(prefs.getBoolean("saboteador", false))
     /** Rol opcional: gana si el pueblo lo elimina. */
     var bufon by mutableStateOf(prefs.getBoolean("bufon", false))
@@ -105,6 +105,16 @@ class Game(context: Context) {
             if (witnessEvery == 1) witnessEvery = 2
             prefs.edit().putInt("witnessEvery", witnessEvery).putBoolean("balance2", true).apply()
         }
+        // Balance v0.6 (simulador): quien tenía el reparto recomendado viejo pasa al nuevo
+        if (!prefs.getBoolean("balance3", false)) {
+            val n = names.size
+            val old = RoleSetup(
+                lobos = when { n <= 5 -> 1; n <= 9 -> 2; n <= 15 -> 3; else -> 4 } + if (story && n >= 12) 1 else 0,
+                vidente = n >= 5, doctor = n >= 6, cazador = n >= 8, saboteador = story && n >= 8,
+            )
+            if (n >= Rules.MIN_PLAYERS && baseSetup().copy(bufon = false) == old) applyRecommended()
+            prefs.edit().putBoolean("balance3", true).apply()
+        }
         restoreState()
     }
 
@@ -119,7 +129,7 @@ class Game(context: Context) {
 
     val inGame get() = match != null && screen !is Screen.Home && screen !is Screen.HowTo && screen !is Screen.Setup && screen !is Screen.End
 
-    /** El reparto recomendado cambia según el modo: en Historia hay Saboteador desde 8 y un lobo más desde 12. */
+    /** El reparto recomendado cambia según el modo (tablas de [Rules.recommended] y [Rules.recommendedStory]). */
     fun recommended() = if (story) Rules.recommendedStory(names.size) else Rules.recommended(names.size)
     val isRecommended get() = recommended() == baseSetup().copy(bufon = false)
 
