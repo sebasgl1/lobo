@@ -8,6 +8,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -42,9 +51,35 @@ private fun artFor(r: Role) = artCache.getOrPut(r) {
     RoleArtData.parts[r].orEmpty().map { it to PathParser().parsePathString(it.d).toPath() }
 }
 
-/** Medallón con la ilustración del rol (dibujo vectorial propio, ver tools/arte_roles.json). */
+/** Ilustración de cada rol (hechas con Gemini; tools/gemini_a_app.py las recorta). */
+private fun roleImage(r: Role): Int = when (r) {
+    Role.LOBO -> R.drawable.rol_lobo
+    Role.ALDEANO -> R.drawable.rol_aldeano
+    Role.VIDENTE -> R.drawable.rol_vidente
+    Role.DOCTOR -> R.drawable.rol_doctor
+    Role.CAZADOR -> R.drawable.rol_cazador
+    Role.TESTIGO -> R.drawable.rol_testigo
+    Role.SABOTEADOR -> R.drawable.rol_saboteador
+    Role.BUFON -> R.drawable.rol_bufon
+}
+
+/** Medallón redondo con la ilustración del rol y un aro de su color. */
 @Composable
 fun RoleArt(role: Role, size: Dp, modifier: Modifier = Modifier, ring: Boolean = true) {
+    val accent = roleColor(role)
+    Box(modifier.size(size).semantics { contentDescription = role.label }, contentAlignment = Alignment.Center) {
+        Image(
+            painterResource(roleImage(role)), null,
+            Modifier.fillMaxSize().clip(CircleShape),
+            contentScale = ContentScale.Crop,
+        )
+        if (ring) Box(Modifier.fillMaxSize().border(BorderStroke(size * 0.025f, accent), CircleShape))
+    }
+}
+
+/** Versión vectorial anterior (sin imágenes), por si se necesita un rol sin ilustración. */
+@Composable
+fun RoleArtVector(role: Role, size: Dp, modifier: Modifier = Modifier, ring: Boolean = true) {
     val accent = roleColor(role)
     val parts = remember(role) { artFor(role) }
     Canvas(modifier.size(size).semantics { contentDescription = role.label }) {

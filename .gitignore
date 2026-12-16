@@ -8,3 +8,5 @@ local.properties
 *.jks
 !app/debug.keystore
 tools/arte_roles.html
+tools/lobo_variantes.html
+tools/gemini/
