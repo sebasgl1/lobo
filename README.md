@@ -11,6 +11,9 @@ El juego de Lobo (Mafia / Werewolf) en español, offline y en un solo celular. L
 - **Modo narrador** (con Clásico o Historia): el celular queda en la mesa y una voz grave y pausada narra la noche; todos cierran los ojos y solo el rol llamado toca su elección. Los roles muertos se siguen llamando con turnos simulados de duración parecida. En Modo Historia el testigo pasa a ser un rol fijo (🕯️ Testigo). Usa la voz de Android en español (sin internet si está descargada)
 - **Balance del Modo Historia** (simulado con miles de partidas para que pueblo y lobos ganen ~50%): escena de 3 sospechosos (4 desde 7 jugadores), testigo desde la 2ª noche y noche por medio, a veces el inocente que vio el testigo también sale en la escena, 🗡️ Saboteador desde 7 jugadores (aliado secreto de los lobos que la Vidente ve inocente)
 - 🃏 Bufón opcional: gana si el pueblo lo elimina
+- 🌙 **Eventos de la noche** (opcional): desde la 2ª noche a veces pasa algo que se anuncia a todos: niebla, luna de sangre, tormenta, luna nueva, aullidos, luna clara o paloma blanca
+- 🏆 **Jugar por puntos** (opcional) con marcador de la sesión y podio
+- Ilustración propia para cada rol, cielo animado (estrellas, luna, amanecer) y final con confeti
 - Ronda de acusación (señalar 3-2-1 + defensas de 30 s) y registro opcional de votos
 - Sonidos de ambientación con botón para silenciar: fondos de 2,5 minutos en estéreo (hoguera, noche, mercado) que cambian con fundido y empiezan en un punto al azar, más sonidos sueltos al azar encima (búho, ranas, ramas, ráfagas, aullidos lejanos, chasquidos, herrero, perros, carreta, pájaros) para que nunca suene igual. Efectos con varias versiones (aullido, manada, campanas, flecha, "¡Está vivo!", pájaros). Todo se genera con `tools/sonidos.py` (síntesis con numpy/scipy + ffmpeg) y se puede reemplazar por grabaciones reales con el mismo nombre
 - La partida se guarda si Android cierra la app
