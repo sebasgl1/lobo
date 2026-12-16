@@ -114,6 +114,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import android.content.Intent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 class MainActivity : ComponentActivity() {
     private lateinit var game: Game
@@ -199,7 +205,7 @@ val StableInsets: WindowInsets
 fun App(game: Game, fx: SoundFx) {
     var askQuit by remember { mutableStateOf(false) }
     val s = game.screen
-    GameMode(active = s !is Screen.Home && s !is Screen.HowTo && s !is Screen.Setup)
+    GameMode(active = s !is Screen.Home && s !is Screen.HowTo && s !is Screen.Setup && s !is Screen.Stats)
 
     // Sonidos: fondo según la etapa y efectos al llegar a ciertas pantallas
     LaunchedEffect(game.sound) { fx.enabled = game.sound }
@@ -250,10 +256,15 @@ fun App(game: Game, fx: SoundFx) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SkyBackground(skyFor(s, game.match?.winner))
         Box(Modifier.fillMaxSize().windowInsetsPadding(StableInsets)) {
-            AnimatedContent(targetState = s, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+            // En tablets y celulares acostados el contenido no se estira de lado a lado
+            AnimatedContent(
+                targetState = s, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen",
+                modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxSize(),
+            ) { screen ->
                 when (screen) {
                     Screen.Home -> HomeScreen(game)
                     Screen.HowTo -> HowToScreen(game)
+                    Screen.Stats -> StatsScreen(game)
                     Screen.Setup -> SetupScreen(game)
                     is Screen.Reveal -> RevealScreen(game, screen)
                     is Screen.NightPass -> NightPassScreen(game, screen.turn)
@@ -278,8 +289,9 @@ fun App(game: Game, fx: SoundFx) {
             if (!isPrivate(s)) {
                 TextButton(
                     onClick = { game.sound = !game.sound; game.saveConfig() },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).testTag("sound-toggle"),
-                ) { Text(if (game.sound) "🔊" else "🔇", fontSize = 20.sp) }
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).testTag("sound-toggle")
+                        .semantics { contentDescription = if (game.sound) "Silenciar sonidos" else "Activar sonidos" },
+                ) { Text(if (game.sound) "🔊" else "🔇", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics { }) }
             }
         }
         }
@@ -330,13 +342,51 @@ fun BigButton(text: String, enabled: Boolean = true, color: Color = MaterialThem
 }
 
 @Composable
-fun GhostButton(text: String, onClick: () -> Unit) {
+fun GhostButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.height(52.dp),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) { Text(text, fontSize = 16.sp, color = MaterialTheme.colorScheme.onBackground) }
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) { Text(text, fontSize = 16.sp, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/**
+ * Título de una pantalla. Deja libre la esquina de arriba a la derecha, donde va el botón de sonido,
+ * para que un título largo (o con letra grande) no quede debajo del botón.
+ */
+@Composable
+fun ScreenTitle(text: String, size: Int = 26) {
+    Text(text, fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size + 6).sp, modifier = Modifier.padding(end = 44.dp))
+}
+
+/** Encabezado de un rol: ilustración pequeña y el nombre en su color. */
+@Composable
+fun RoleHeader(role: Role, title: String = role.label) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RoleArt(role, 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(title, fontSize = 30.sp, fontWeight = FontWeight.Black, color = roleColor(role))
+    }
+}
+
+/** Resultado de la Vidente. */
+@Composable
+fun SeerCard(m: Match, r: SeerResult, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp)).padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RoleArt(if (r.exact) r.role else if (r.isWolf) Role.LOBO else Role.ALDEANO, 96.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(m.names[r.target], fontSize = 28.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Text(if (r.isWolf) "ES LOBO" else "no es lobo", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                color = if (r.isWolf) WolfColor else VillageColor)
+            if (r.exact) Text("🌕 Es ${r.role.label}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = roleColor(r.role))
+        }
+    }
 }
 
 @Composable
@@ -353,12 +403,16 @@ fun Muted(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAl
 }
 
 @Composable
-fun SwitchRow(title: String, desc: String, checked: Boolean, tag: String? = null, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, desc: String, checked: Boolean, tag: String? = null, role: Role? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = if (role != null) 10.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (role != null) {
+            RoleArt(role, 40.dp, ring = checked)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp)
             if (desc.isNotEmpty()) Muted(desc, Modifier.padding(top = 2.dp))
@@ -367,17 +421,26 @@ fun SwitchRow(title: String, desc: String, checked: Boolean, tag: String? = null
     }
 }
 
-/** Tarjeta con el nombre de un jugador para escoger. */
+/**
+ * Tarjeta con el nombre de un jugador para escoger. La elegida se marca con un borde y un tono suave, no con
+ * un fondo brillante: de noche, un destello de luz se nota aunque los demás tengan los ojos cerrados.
+ */
 @Composable
 fun PlayerCard(name: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Moon else MaterialTheme.colorScheme.surface)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(shape)
+            .background(if (selected) Moon.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+            .border(2.dp, if (selected) Moon else Color.Transparent, shape)
             .testTag(tag).clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, fontSize = 19.sp, color = if (selected) Ink else MaterialTheme.colorScheme.onBackground,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, fontSize = 19.sp, color = if (selected) Moon else MaterialTheme.colorScheme.onBackground,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+        Text("✓", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (selected) Moon else Color.Transparent,
+            modifier = Modifier.clearAndSetSemantics { })
     }
 }
 
@@ -413,10 +476,15 @@ fun HideKeyboardOnExit() {
 
 @Composable
 fun HomeScreen(game: Game) {
+    @Suppress("UNUSED_VARIABLE") val refresh = game.version
+    val hasStats = remember(refresh) { game.loadStats().isNotEmpty() || game.loadSession().second.isNotEmpty() }
     Page(scroll = false, bottom = {
         BigButton("Jugar") { game.screen = Screen.Setup }
         Spacer(Modifier.height(10.dp))
-        GhostButton("Cómo jugar") { game.screen = Screen.HowTo }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton("📖 Cómo jugar", Modifier.weight(1f)) { game.screen = Screen.HowTo }
+            if (hasStats) GhostButton("📊 Estadísticas", Modifier.weight(1f)) { game.screen = Screen.Stats }
+        }
     }) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             RoleArt(Role.LOBO, 150.dp)
@@ -543,44 +611,75 @@ fun UpdateButton() {
     )
 }
 
+/** Una regla de "Cómo jugar"; si tiene rol, se muestra con su ilustración. */
+private data class Rule(val title: String, val text: String, val role: Role? = null)
+
+private val howTo: List<Pair<String, List<Rule>>> = listOf(
+    "Básico" to listOf(
+        Rule("🎯 El objetivo", "El pueblo gana si elimina a todos los lobos. Los lobos ganan si llegan a ser tantos como los demás."),
+        Rule("1. Repartir", "Cada uno mantiene presionado para ver su rol en secreto. Los lobos ven quién es su manada."),
+        Rule("2. La noche", "El celular pasa de mano en mano. TODOS tocan un nombre, así nadie sabe quién tiene poder. Cada turno dura lo mismo."),
+        Rule("3. El día", "La app cuenta qué pasó. Discutan y voten a quién eliminar. Si empatan, votan de nuevo entre los empatados; si vuelven a empatar, nadie muere."),
+        Rule("🗣️ Ronda de acusación", "Antes de votar, la app hace 3-2-1 y todos señalan a su sospechoso. Los dos más señalados se defienden 30 segundos cada uno y se vota solo entre ellos."),
+        Rule("🕵️ Cómo encontrar al lobo", "Miren a quién matan los lobos (suelen ir por quien los acusa). Si nadie murió, el Doctor acertó. La Vidente sabe la verdad, pero si lo dice muy pronto la matan. Cuando cae un lobo, revisen quién lo defendió. Quien nunca acusa a nadie también es sospechoso."),
+    ),
+    "Roles" to listOf(
+        Rule("Lobos", "Escogen a quién atacar. El siguiente lobo ve lo que propuso su compañero. Si no coinciden, la app decide al azar entre las propuestas.", Role.LOBO),
+        Rule("Aldeanos", "Tocan de quién sospechan. No cambia nada, pero al final se ve lo que pensaba el pueblo.", Role.ALDEANO),
+        Rule("Vidente", "Descubre si alguien es lobo o no.", Role.VIDENTE),
+        Rule("Doctor", "Protege a alguien. Si es la víctima, se salva. No puede repetir dos noches seguidas y solo puede protegerse a sí mismo una vez.", Role.DOCTOR),
+        Rule("Cazador", "Si muere, de noche o por votación, se lleva a alguien con él.", Role.CAZADOR),
+        Rule("Bufón (opcional)", "Gana si el pueblo lo elimina en una votación; la partida sigue sin él. Si lo matan de noche o lo dispara el cazador, pierde. Cuidado con votar al que parece demasiado culpable.", Role.BUFON),
+        Rule("Saboteador (Modo Historia)", "Desde 7 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.", Role.SABOTEADOR),
+        Rule("Testigo (Modo Historia)", "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Con narrador es un rol fijo. Si dos dicen ser el Testigo, uno miente.", Role.TESTIGO),
+    ),
+    "Historia" to listOf(
+        Rule("📖 La escena del crimen", "Cada mañana la app cuenta quiénes estuvieron cerca del crimen: 3 personas, o 4 si son 7 jugadores o más. Al menos uno es lobo… pero los lobos escogen a un inocente para incriminarlo, que también aparece."),
+        Rule("🕯️ El testigo", "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Solo él lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres."),
+        Rule("💰 Comprar al testigo (opcional)", "Una vez por partida, los lobos pueden comprar al testigo de la noche siguiente: verá a dos inocentes."),
+        Rule("🧩 Cruzar pistas", "Comparen la escena con lo que dice el testigo y con la Vidente. Quien aparece en varias pistas es el más sospechoso, pero recuerden: hay un inocente incriminado y puede haber testigos falsos."),
+    ),
+    "Narrador" to listOf(
+        Rule("🎙️ Modo narrador", "El celular queda en el centro de la mesa y una voz hace de narrador, como en el juego de siempre: todos cierran los ojos y solo abre los ojos el rol que llaman, que toca su elección en la pantalla. Sirve con Clásico y con Historia."),
+        Rule("🤫 Para no delatarse", "El narrador llama a todos los roles aunque ya hayan muerto, y cada turno dura parecido. Mientras sea de noche, golpeen suavemente la mesa con los dedos para tapar los toques en la pantalla."),
+        Rule("🕯️ Testigo con narrador", "En Modo Historia con narrador, el testigo es un rol fijo: algunas noches el narrador lo despierta y le muestra a dos personas, una es lobo. Si dos dicen ser el Testigo, uno miente."),
+    ),
+    "Opciones" to listOf(
+        Rule("🌙 Eventos de la noche", "Desde la segunda noche, a veces pasa algo especial y se anuncia a todos. Ayudan a los lobos: 🌫️ Niebla (la Vidente no ve), 🩸 Luna de sangre (el Doctor no protege) y ⛈️ Tormenta (al otro día no se vota). Ayudan al pueblo: 🌑 Luna nueva (los lobos no atacan), 🐺 Aullidos (se sabe cuántos lobos quedan), 🌕 Luna clara (la Vidente ve el rol exacto) y 🕊️ Paloma blanca (señala a un inocente)."),
+        Rule("🏆 Jugar por puntos", "Cada partida suma al marcador de la sesión: ganar, sobrevivir y las buenas jugadas dan puntos. El marcador se ve al final de cada partida y en Estadísticas."),
+        Rule("⚖️ Balance", "El reparto recomendado de cada modo se escogió simulando miles de partidas por cada número de jugadores, para que pueblo y lobos ganen más o menos la mitad de las veces. En Modo Historia también se ajustan la escena, el testigo y el Saboteador."),
+    ),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HowToScreen(game: Game) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     Page(bottom = { BigButton("Entendido") { game.screen = Screen.Home } }) {
-        Text("Cómo jugar", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(14.dp))
-        val rules = listOf(
-            "🎯 El objetivo" to "El pueblo gana si elimina a todos los lobos. Los lobos ganan si llegan a ser tantos como los demás.",
-            "1. Repartir" to "Cada uno mantiene presionado para ver su rol en secreto. Los lobos ven quién es su manada.",
-            "2. La noche" to "El celular pasa de mano en mano. TODOS tocan un nombre, así nadie sabe quién tiene poder. Cada turno dura lo mismo.",
-            "🐺 Lobos" to "Escogen a quién atacar. El siguiente lobo ve lo que propuso su compañero. Si no coinciden, la app decide al azar entre las propuestas.",
-            "🩺 Doctor" to "Protege a alguien. Si es la víctima, se salva. No puede repetir dos noches seguidas y solo puede protegerse a sí mismo una vez.",
-            "🔮 Vidente" to "Descubre si alguien es lobo o no.",
-            "👨‍🌾 Aldeanos" to "Tocan de quién sospechan. No cambia nada, pero al final se ve lo que pensaba el pueblo.",
-            "3. El día" to "La app cuenta qué pasó. Discutan y voten a quién eliminar. Si empatan, votan de nuevo entre los empatados; si vuelven a empatar, nadie muere.",
-            "🏹 Cazador" to "Si muere, de noche o por votación, se lleva a alguien con él.",
-            "🗣️ Ronda de acusación" to "Antes de votar, la app hace 3-2-1 y todos señalan a su sospechoso. Los dos más señalados se defienden 30 segundos cada uno y se vota solo entre ellos.",
-            "🕵️ Cómo encontrar al lobo" to "Miren a quién matan los lobos (suelen ir por quien los acusa). Si nadie murió, el Doctor acertó. La Vidente sabe la verdad, pero si lo dice muy pronto la matan. Cuando cae un lobo, revisen quién lo defendió. Quien nunca acusa a nadie también es sospechoso.",
-            "📖 Modo Historia: la escena" to "Cada mañana la app cuenta quiénes estuvieron cerca del crimen: 3 personas, o 4 si son 7 jugadores o más. Al menos uno es lobo… pero los lobos escogen a un inocente para incriminarlo, que también aparece.",
-            "🕯️ Modo Historia: el testigo" to "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Solo él lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres.",
-            "🗡️ Saboteador" to "En Modo Historia desde 7 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.",
-            "🃏 Bufón (opcional)" to "Gana si el pueblo lo elimina en una votación; la partida sigue sin él. Si lo matan de noche o lo dispara el cazador, pierde. Cuidado con votar al que parece demasiado culpable.",
-            "🌙 Eventos de la noche (opcional)" to "Desde la segunda noche, a veces pasa algo especial y se anuncia a todos. Ayudan a los lobos: 🌫️ Niebla (la Vidente no ve), 🩸 Luna de sangre (el Doctor no protege) y ⛈️ Tormenta (al otro día no se vota). Ayudan al pueblo: 🌑 Luna nueva (los lobos no atacan), 🐺 Aullidos (se sabe cuántos lobos quedan), 🌕 Luna clara (la Vidente ve el rol exacto) y 🕊️ Paloma blanca (señala a un inocente).",
-            "⚖️ Balance" to "El reparto recomendado de cada modo se escogió simulando miles de partidas por cada número de jugadores, para que pueblo y lobos ganen más o menos la mitad de las veces. En Modo Historia también se ajustan la escena, el testigo y el Saboteador.",
-            "🎙️ Modo narrador" to "El celular queda en el centro de la mesa y una voz hace de narrador, como en el juego de siempre: todos cierran los ojos y solo abre los ojos el rol que llaman, que toca su elección en la pantalla. Sirve con Clásico y con Historia.",
-            "🤫 Para no delatarse" to "El narrador llama a todos los roles aunque ya hayan muerto, y cada turno dura parecido. Mientras sea de noche, golpeen suavemente la mesa con los dedos para tapar los toques en la pantalla.",
-            "🕯️ Testigo (con narrador)" to "En Modo Historia con narrador, el testigo es un rol fijo: algunas noches el narrador lo despierta y le muestra a dos personas, una es lobo. Si dos dicen ser el Testigo, uno miente.",
-            "🧩 Cruzar pistas" to "Comparen la escena con lo que dice el testigo y con la Vidente. Quien aparece en varias pistas es el más sospechoso, pero recuerden: hay un inocente incriminado y puede haber testigos falsos.",
-        )
-        rules.forEach { (t, d) ->
+        ScreenTitle("Cómo jugar", 30)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            howTo.forEachIndexed { i, (name, _) ->
+                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        howTo[tab].second.forEach { r ->
             Card(
                 Modifier.fillMaxWidth().padding(vertical = 5.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(t, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Muted(d)
+                Row(Modifier.padding(16.dp)) {
+                    if (r.role != null) {
+                        RoleArt(r.role, 56.dp)
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = r.role?.let { roleColor(it) } ?: Color.Unspecified)
+                        Spacer(Modifier.height(4.dp))
+                        Muted(r.text)
+                    }
                 }
             }
         }
@@ -593,6 +692,7 @@ fun HowToScreen(game: Game) {
 fun SetupScreen(game: Game) {
     HideKeyboardOnExit()
     var input by remember { mutableStateOf("") }
+    var more by rememberSaveable { mutableStateOf(false) }
     val error = game.setupError()
     val add = { if (game.addName(input)) input = "" }
     val n = game.names.size
@@ -626,8 +726,11 @@ fun SetupScreen(game: Game) {
                 ) {
                     Text("${i + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(26.dp))
                     Text(nm, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { game.moveName(i, i - 1) }, enabled = i > 0) { Text("▲") }
-                    TextButton(onClick = { game.removeName(nm) }) { Text("✕", color = WolfColor) }
+                    TextButton(onClick = { game.moveName(i, i - 1) }, enabled = i > 0,
+                        modifier = Modifier.semantics { contentDescription = "Subir a $nm" }) { Text("▲", modifier = Modifier.clearAndSetSemantics { }) }
+                    TextButton(onClick = { game.removeName(nm) }, modifier = Modifier.semantics { contentDescription = "Quitar a $nm" }) {
+                        Text("✕", color = WolfColor, modifier = Modifier.clearAndSetSemantics { })
+                    }
                 }
             }
             item {
@@ -650,29 +753,33 @@ fun SetupScreen(game: Game) {
                             if (n >= 7) " (con 7 o más jugadores hay uno más para que no sea tan fácil)" else "",
                         Modifier.padding(start = 4.dp, bottom = 4.dp),
                     )
-                    Row(
+                    // Testigos: el texto y las opciones van en la misma tarjeta
+                    Column(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(start = 10.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("🕯️ Testigos", fontSize = 16.sp)
-                            Muted(
-                                (if (game.narrator) "Con narrador es un rol fijo: el Testigo ve a dos personas; una es lobo."
-                                else "Un aldeano ve a dos personas; una es lobo.") +
-                                    " Empieza la 2ª noche, y a veces el inocente que ve también sale en la escena. Recomendado: noche por medio."
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RoleArt(Role.TESTIGO, 40.dp, ring = game.witnessEvery > 0)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Testigos", fontSize = 16.sp)
+                                Muted(
+                                    (if (game.narrator) "Con narrador es un rol fijo: el Testigo ve a dos personas; una es lobo."
+                                    else "Un aldeano ve a dos personas; una es lobo.") +
+                                        " Empieza la 2ª noche, y a veces el inocente que ve también sale en la escena. Recomendado: noche por medio."
+                                )
+                            }
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                        listOf(1 to "Cada noche", 2 to "Noche por medio", 0 to "No").forEach { (v, l) ->
-                            FilterChip(selected = game.witnessEvery == v, onClick = { game.witnessEvery = v; game.saveConfig() }, label = { Text(l) })
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 52.dp, top = 4.dp)) {
+                            listOf(1 to "Cada noche", 2 to "Noche por medio", 0 to "No").forEach { (v, l) ->
+                                FilterChip(selected = game.witnessEvery == v, onClick = { game.witnessEvery = v; game.saveConfig() }, label = { Text(l) })
+                            }
                         }
                     }
                     SwitchRow(
-                        "🗡️ Saboteador",
+                        "Saboteador",
                         "Aliado secreto de los lobos: ellos no saben quién es y la Vidente lo ve inocente. Recomendado desde 7 jugadores",
-                        game.saboteador, tag = "saboteador",
+                        game.saboteador, tag = "saboteador", role = Role.SABOTEADOR,
                     ) { game.saboteador = it; game.saveConfig() }
                     SwitchRow("💰 Los lobos pueden comprar un testigo", "Una vez por partida, el testigo de la noche siguiente ve a dos inocentes", game.corruption) { game.corruption = it; game.saveConfig() }
                     if (!game.narrator) {
@@ -694,31 +801,13 @@ fun SetupScreen(game: Game) {
                 )
 
                 SectionTitle("Roles")
-                Stepper("🐺 Lobos", game.lobos, canDec = game.lobos > 1, canInc = Rules.setupError(n, game.setup().copy(lobos = game.lobos + 1)) == null) {
-                    game.lobos += it; game.saveConfig()
-                }
-                Spacer(Modifier.height(6.dp))
-                SwitchRow("🔮 Vidente", "Descubre si alguien es lobo", game.vidente) { game.vidente = it; game.saveConfig() }
-                SwitchRow("🩺 Doctor", "Protege a alguien cada noche", game.doctor) { game.doctor = it; game.saveConfig() }
-                SwitchRow("🏹 Cazador", "Al morir se lleva a alguien", game.cazador) { game.cazador = it; game.saveConfig() }
-                SwitchRow("🃏 Bufón (opcional)", "Gana solo si el pueblo lo elimina en una votación. Pone caos y risas", game.bufon, tag = "bufon") {
-                    game.bufon = it; game.saveConfig()
-                }
-                Spacer(Modifier.height(6.dp))
-                Muted(
-                    "👨‍🌾 Aldeanos: ${maxOf(0, game.aldeanos())}" + (if (game.testigoActive) " · 🕯️ Testigo: 1" else "") +
-                        (if (game.story && game.saboteador) " · 🗡️ Saboteador: 1" else "") + (if (game.bufon) " · 🃏 Bufón: 1" else ""),
-                    Modifier.padding(start = 4.dp),
-                )
-                if (game.narrator && game.story && game.witnessEvery > 0 && !game.testigoActive) {
-                    Muted("No alcanzan los aldeanos para el Testigo: esta partida será sin testigo.", Modifier.padding(start = 4.dp, top = 2.dp))
-                }
+                // Primero lo recomendado, para ajustar desde ahí
                 if (n >= Rules.MIN_PLAYERS) {
                     val r = game.recommended()
                     val extras = listOfNotNull(if (r.vidente) "Vidente" else null, if (r.doctor) "Doctor" else null, if (r.cazador) "Cazador" else null,
                         if (r.saboteador) "Saboteador" else null)
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 10.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))
                             .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -733,55 +822,84 @@ fun SetupScreen(game: Game) {
                         if (!game.isRecommended) TextButton(onClick = { game.applyRecommended() }) { Text("Usar", color = Gold) }
                     }
                 }
-
-                SectionTitle("Opciones")
-                SwitchRow("Revelar el rol al morir", "Con narrador, los roles muertos ya no se llaman de noche. Si se apaga, es más difícil", game.revealOnDeath) { game.revealOnDeath = it; game.saveConfig() }
-                SwitchRow("Primera noche tranquila", "La primera noche nadie muere; solo actúa la Vidente", game.quietFirstNight) { game.quietFirstNight = it; game.saveConfig() }
-                SwitchRow("Ronda de acusación", "Antes de votar, todos señalan y los dos más señalados se defienden", game.accusation, tag = "accusation") { game.accusation = it; game.saveConfig() }
-                SwitchRow("Registro de votos", "Después de votar, anotar quién votó por quién", game.voteLog) { game.voteLog = it; game.saveConfig() }
-                SwitchRow("🌙 Eventos de la noche", "Desde la 2ª noche, a veces pasa algo especial: niebla, luna de sangre, tormenta, luna nueva, aullidos, luna clara o una paloma blanca",
-                    game.events, tag = "events") { game.events = it; game.saveConfig() }
-                SwitchRow("🏆 Jugar por puntos", "Marcador de la sesión: ganar, sobrevivir y las buenas jugadas suman puntos" +
-                    if (game.scoring && !game.voteLog) ". Con registro de votos también se premia votar por un lobo" else "",
-                    game.scoring, tag = "scoring") { game.scoring = it; game.saveConfig() }
-                if (game.scoring) {
-                    @Suppress("UNUSED_VARIABLE") val r = game.version
-                    val (games, _) = game.loadSession()
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Muted(if (games == 0) "Sesión nueva" else "Sesión en curso: $games ${if (games == 1) "partida" else "partidas"}", Modifier.weight(1f))
-                        if (games > 0) TextButton(onClick = { game.resetSession() }) { Text("Nueva sesión", color = Gold) }
-                    }
+                Stepper("Lobos", game.lobos, canDec = game.lobos > 1, canInc = Rules.setupError(n, game.setup().copy(lobos = game.lobos + 1)) == null,
+                    role = Role.LOBO) {
+                    game.lobos += it; game.saveConfig()
                 }
-                if (!game.narrator) Row(
-                    Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                Spacer(Modifier.height(3.dp))
+                SwitchRow("Vidente", "Descubre si alguien es lobo", game.vidente, role = Role.VIDENTE) { game.vidente = it; game.saveConfig() }
+                SwitchRow("Doctor", "Protege a alguien cada noche", game.doctor, role = Role.DOCTOR) { game.doctor = it; game.saveConfig() }
+                SwitchRow("Cazador", "Al morir se lleva a alguien", game.cazador, role = Role.CAZADOR) { game.cazador = it; game.saveConfig() }
+                SwitchRow("Bufón (opcional)", "Gana solo si el pueblo lo elimina en una votación. Pone caos y risas", game.bufon, tag = "bufon", role = Role.BUFON) {
+                    game.bufon = it; game.saveConfig()
+                }
+                Spacer(Modifier.height(6.dp))
+                Muted(
+                    "👨‍🌾 Aldeanos: ${maxOf(0, game.aldeanos())}" + (if (game.testigoActive) " · 🕯️ Testigo: 1" else "") +
+                        (if (game.story && game.saboteador) " · 🗡️ Saboteador: 1" else "") + (if (game.bufon) " · 🃏 Bufón: 1" else ""),
+                    Modifier.padding(start = 4.dp),
+                )
+                if (game.narrator && game.story && game.witnessEvery > 0 && !game.testigoActive) {
+                    Muted("No alcanzan los aldeanos para el Testigo: esta partida será sin testigo.", Modifier.padding(start = 4.dp, top = 2.dp))
+                }
+
+                // Más opciones: plegadas para que la configuración no sea tan larga
+                val active = listOfNotNull(
+                    if (game.revealOnDeath) "revelar rol" else null, if (game.quietFirstNight) "noche tranquila" else null,
+                    if (game.accusation) "acusación" else null, if (game.voteLog) "registro de votos" else null,
+                    if (game.events) "eventos" else null, if (game.scoring) "puntos" else null,
+                    if (!game.narrator) "${game.turnSeconds} s por turno" else null,
+                    if (game.bigText) "letra grande" else null, if (!game.sound) "sin sonido" else null,
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { more = !more }.testTag("more-options").padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Tiempo por turno", fontSize = 16.sp)
-                        Muted("Igual para todos de noche")
+                        Text("⚙️ Más opciones", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        if (!more) Muted(if (active.isEmpty()) "Todo apagado" else active.joinToString(" · ").replaceFirstChar { it.uppercase() },
+                            Modifier.padding(top = 2.dp))
                     }
-                    listOf(5, 8, 12).forEach { sec ->
-                        FilterChip(selected = game.turnSeconds == sec, onClick = { game.turnSeconds = sec; game.saveConfig() },
-                            label = { Text("$sec s") }, modifier = Modifier.padding(start = 6.dp))
-                    }
+                    Text(if (more) "▴" else "▾", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
-                SectionTitle("Pantalla y sonido")
-                SwitchRow("Letra grande", "Textos más grandes en toda la app", game.bigText, tag = "big-text") { game.bigText = it; game.saveConfig() }
-                SwitchRow("Sonidos", "Viento de noche, mercado de día, aullidos y campanas" + if (game.narrator) ". La voz del narrador suena siempre." else "", game.sound) { game.sound = it; game.saveConfig() }
-
-                @Suppress("UNUSED_VARIABLE") val refresh = game.version   // se vuelve a leer tras "Reiniciar estadísticas"
-                val stats = game.loadStats()
-                if (stats.isNotEmpty()) {
-                    SectionTitle("Estadísticas")
-                    stats.entries.sortedByDescending { it.value.wins }.forEach { (nm, st) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                            Text(nm, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Muted("${st.wins}/${st.played} ganadas · 🐺 ${st.wolfWins}/${st.wolfGames}")
+                if (more) {
+                    SectionTitle("Partida")
+                    SwitchRow("Revelar el rol al morir", "Con narrador, los roles muertos ya no se llaman de noche. Si se apaga, es más difícil", game.revealOnDeath) { game.revealOnDeath = it; game.saveConfig() }
+                    SwitchRow("Primera noche tranquila", "La primera noche nadie muere; solo actúa la Vidente", game.quietFirstNight) { game.quietFirstNight = it; game.saveConfig() }
+                    SwitchRow("Ronda de acusación", "Antes de votar, todos señalan y los dos más señalados se defienden", game.accusation, tag = "accusation") { game.accusation = it; game.saveConfig() }
+                    SwitchRow("Registro de votos", "Después de votar, anotar quién votó por quién", game.voteLog) { game.voteLog = it; game.saveConfig() }
+                    SwitchRow("🌙 Eventos de la noche", "Desde la 2ª noche, a veces pasa algo especial: niebla, luna de sangre, tormenta, luna nueva, aullidos, luna clara o una paloma blanca",
+                        game.events, tag = "events") { game.events = it; game.saveConfig() }
+                    SwitchRow("🏆 Jugar por puntos", "Marcador de la sesión: ganar, sobrevivir y las buenas jugadas suman puntos" +
+                        if (game.scoring && !game.voteLog) ". Con registro de votos también se premia votar por un lobo" else "",
+                        game.scoring, tag = "scoring") { game.scoring = it; game.saveConfig() }
+                    if (game.scoring) {
+                        @Suppress("UNUSED_VARIABLE") val r = game.version
+                        val (games, _) = game.loadSession()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Muted(if (games == 0) "Sesión nueva" else "Sesión en curso: $games ${if (games == 1) "partida" else "partidas"}", Modifier.weight(1f))
+                            if (games > 0) TextButton(onClick = { game.resetSession() }) { Text("Nueva sesión", color = Gold) }
                         }
                     }
-                    TextButton(onClick = { game.resetStats() }) { Text("Reiniciar estadísticas") }
+                    if (!game.narrator) Column(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text("Tiempo por turno", fontSize = 16.sp)
+                        Muted("Igual para todos de noche")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            listOf(5, 8, 12).forEach { sec ->
+                                FilterChip(selected = game.turnSeconds == sec, onClick = { game.turnSeconds = sec; game.saveConfig() },
+                                    label = { Text("$sec s") })
+                            }
+                        }
+                    }
+
+                    SectionTitle("Pantalla y sonido")
+                    SwitchRow("Letra grande", "Textos más grandes en toda la app", game.bigText, tag = "big-text") { game.bigText = it; game.saveConfig() }
+                    SwitchRow("Sonidos", "Viento de noche, mercado de día, aullidos y campanas" + if (game.narrator) ". La voz del narrador suena siempre." else "", game.sound) { game.sound = it; game.saveConfig() }
                 }
             }
         }
@@ -793,28 +911,80 @@ fun SetupScreen(game: Game) {
 }
 
 @Composable
-fun Stepper(label: String, value: Int, canDec: Boolean, canInc: Boolean, onChange: (Int) -> Unit) {
+fun Stepper(label: String, value: Int, canDec: Boolean, canInc: Boolean, role: Role? = null, onChange: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(start = if (role != null) 10.dp else 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (role != null) {
+            RoleArt(role, 40.dp)
+            Spacer(Modifier.width(12.dp))
+        }
         Text(label, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        RoundBtn("−", canDec) { onChange(-1) }
+        RoundBtn("−", canDec, "Menos $label".lowercase()) { onChange(-1) }
         Text("$value", fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(40.dp))
-        RoundBtn("+", canInc) { onChange(1) }
+        RoundBtn("+", canInc, "Más $label".lowercase()) { onChange(1) }
     }
 }
 
 @Composable
-fun RoundBtn(t: String, enabled: Boolean, onClick: () -> Unit) {
+fun RoundBtn(t: String, enabled: Boolean, description: String = t, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp)
             .background(if (enabled) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(t, fontSize = 22.sp, color = if (enabled) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline)
+        Text(t, fontSize = 22.sp, color = if (enabled) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
+/** Estadísticas por jugador y marcador de la sesión (antes estaban al fondo de la configuración). */
+@Composable
+fun StatsScreen(game: Game) {
+    @Suppress("UNUSED_VARIABLE") val refresh = game.version   // se vuelve a leer tras reiniciar
+    var askReset by remember { mutableStateOf(false) }
+    val (games, rows) = game.loadSession()
+    val stats = game.loadStats()
+    Page(bottom = { BigButton("Volver") { game.screen = Screen.Home } }) {
+        ScreenTitle("Estadísticas", 30)
+        if (rows.isNotEmpty()) {
+            SectionTitle("Marcador · $games ${if (games == 1) "partida" else "partidas"}")
+            SessionTable(rows)
+            TextButton(onClick = { game.resetSession() }) { Text("Empezar sesión nueva", color = Gold) }
+        }
+        if (stats.isNotEmpty()) {
+            SectionTitle("Jugadores")
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                Spacer(Modifier.weight(1f))
+                Muted("ganadas · como lobo", Modifier.padding(end = 2.dp))
+            }
+            stats.entries.sortedWith(compareByDescending<Map.Entry<String, PlayerStats>> { it.value.wins }.thenBy { it.key }).forEach { (nm, st) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(nm, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${st.wins}/${st.played}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Muted("  ·  🐺 ${st.wolfWins}/${st.wolfGames}")
+                }
+            }
+            TextButton(onClick = { askReset = true }) { Text("Reiniciar estadísticas") }
+        }
+        if (rows.isEmpty() && stats.isEmpty()) Muted("Todavía no hay partidas terminadas.", Modifier.padding(top = 12.dp))
+    }
+    if (askReset) {
+        AlertDialog(
+            onDismissRequest = { askReset = false },
+            title = { Text("¿Reiniciar estadísticas?") },
+            text = { Text("Se borran las ganadas y perdidas de todos los jugadores.") },
+            confirmButton = { TextButton(onClick = { askReset = false; game.resetStats() }) { Text("Reiniciar") } },
+            dismissButton = { TextButton(onClick = { askReset = false }) { Text("Cancelar") } },
+        )
     }
 }
 
@@ -967,14 +1137,22 @@ fun NightActScreen(game: Game, turn: Int) {
         }
         Spacer(Modifier.height(14.dp))
         m.omen?.let { o -> if (o == Omen.NIEBLA || o == Omen.SANGRE || o == Omen.LUNA_CLARA || o == Omen.LUNA_NUEVA) Muted("${o.emoji} ${o.title}: ${o.text}", Modifier.padding(bottom = 8.dp)) }
-        if (m.roles[p] == Role.LOBO) {
-            val mates = m.wolfMates(p).filter { m.alive[it] }
-            Text(if (mates.isEmpty()) "Estás solo en la manada" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
-                color = WolfColor, fontWeight = FontWeight.SemiBold)
-            if (m.isQuietNight) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche los lobos no atacan." else "Primera noche tranquila: esta noche los lobos no atacan.")
-            proposals.forEach { (w, t) -> Text("🐺 ${m.names[w]} propone a ${m.names[t]}", color = WolfColor, fontSize = 15.sp) }
-            Spacer(Modifier.height(8.dp))
+        // Todos ven una tarjeta del mismo tipo arriba (el lobo, su manada; los demás, qué hace su rol),
+        // para que desde lejos la pantalla del lobo no se vea distinta.
+        Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (m.roles[p] == Role.LOBO) {
+                val mates = m.wolfMates(p).filter { m.alive[it] }
+                Text(if (mates.isEmpty()) "Estás solo en la manada" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
+                    color = WolfColor, fontWeight = FontWeight.SemiBold)
+                if (m.isQuietNight) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche los lobos no atacan." else "Primera noche tranquila: esta noche los lobos no atacan.")
+                proposals.forEach { (w, t) -> Text("🐺 ${m.names[w]} propone a ${m.names[t]}", color = WolfColor, fontSize = 15.sp) }
+            } else {
+                Muted(roleDescription(m.roles[p]))
+            }
         }
+        Spacer(Modifier.height(4.dp))
         if (action == Action.PROTEGER && m.doctorLast >= 0) Muted("No puedes repetir a ${m.names[m.doctorLast]}.")
         Text(prompt, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
         if (!confirmed) {
@@ -992,29 +1170,19 @@ fun NightActScreen(game: Game, turn: Int) {
             }
         } else {
             val r = seer
-            Box(
+            if (r != null) SeerCard(m, r, Modifier.padding(top = 8.dp)) else Box(
                 Modifier.fillMaxWidth().padding(top = 8.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp)).padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (r != null) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (r.isWolf) "🐺" else "🙂", fontSize = 56.sp)
-                        Text(m.names[r.target], fontSize = 28.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                        Text(if (r.isWolf) "ES LOBO" else "no es lobo", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            color = if (r.isWolf) WolfColor else VillageColor)
-                        if (r.exact) Text("🌕 Es ${r.role.label}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = roleColor(r.role))
-                    }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("✓", fontSize = 56.sp, color = Moon)
-                        Text("Anotado: ${if (selected >= 0) m.names[selected] else ""}", fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        val wt = game.witnessText(p)
-                        if (wt != null) {
-                            Spacer(Modifier.height(14.dp))
-                            Text("🕯️ Fuiste testigo", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Gold)
-                            Spacer(Modifier.height(4.dp))
-                            Text(wt, fontSize = 17.sp, textAlign = TextAlign.Center)
-                        }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("✓", fontSize = 56.sp, color = Moon)
+                    Text("Anotado: ${if (selected >= 0) m.names[selected] else ""}", fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    val wt = game.witnessText(p)
+                    if (wt != null) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("🕯️ Fuiste testigo", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Gold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(wt, fontSize = 17.sp, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -1074,7 +1242,8 @@ fun HunterScreen(game: Game) {
     var pick by remember { mutableIntStateOf(-1) }
     Page(bottom = { BigButton("Disparar", enabled = pick >= 0, color = HunterColor) { game.hunterShoot(pick) } }) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🏹", fontSize = 60.sp)
+            RoleArt(Role.CAZADOR, 110.dp)
+            Spacer(Modifier.height(10.dp))
             Text("${m.names[h]} era el Cazador", fontSize = 26.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Muted("Antes de morir, se lleva a alguien con él. ${m.names[h]}, escoge:", align = TextAlign.Center)
@@ -1098,8 +1267,10 @@ fun DayScreen(game: Game) {
             BigButton("Ir a votar") { game.screen = Screen.Vote }
         }
     }) {
-        Text("☀️ Día ${m.night}", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("☀️ Día ${m.night}", 30)
         Muted(if (m.stormDay) "Por la tormenta hoy no hay votación, pero pueden discutir." else "Discutan quién puede ser lobo.")
+        Spacer(Modifier.height(10.dp))
+        DiscussionTimer(game)
         game.omenDawnLines().forEach { l -> Text("${m.omen?.emoji ?: ""} $l", color = Gold, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
         game.sceneLines()?.let { (head, who) ->
             Spacer(Modifier.height(12.dp))
@@ -1133,8 +1304,6 @@ fun DayScreen(game: Game) {
                 Muted("${m.names[d.player]}$role", Modifier.padding(vertical = 2.dp))
             }
         }
-        SectionTitle("Temporizador de discusión")
-        DiscussionTimer(game)
         if (m.options.story) {
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)).padding(14.dp)) {
@@ -1184,7 +1353,7 @@ fun AccuseScreen(game: Game) {
                 Text("$count", fontSize = 120.sp, fontWeight = FontWeight.Black, color = Gold)
             }
         } else {
-            Text("👉 ¡Señalen!", fontSize = 30.sp, fontWeight = FontWeight.Black)
+            Text("👉 ¡Señalen!", fontSize = 30.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 44.dp))
             Muted("Toquen a los dos más señalados (o a uno si fue clarísimo).")
             Spacer(Modifier.height(12.dp))
             m.aliveList().forEach { a ->
@@ -1229,14 +1398,12 @@ fun DefenseScreen(game: Game, s: Screen.Defense) {
 fun FinalVoteScreen(game: Game, candidates: List<Int>) {
     val m = game.match ?: return
     var pick by remember { mutableIntStateOf(-1) }
+    var askNobody by remember { mutableStateOf(false) }
     Page(bottom = {
-        if (candidates.size > 1) {
-            GhostButton("Empate: hoy nadie muere") { game.vote(null) }
-            Spacer(Modifier.height(8.dp))
-        }
-        GhostButton("No eliminar a nadie") { game.vote(null) }
+        GhostButton(if (candidates.size > 1) "Empate o nadie: no eliminar" else "No eliminar a nadie") { askNobody = true }
+        TextButton(onClick = { game.screen = Screen.Day }, modifier = Modifier.fillMaxWidth()) { Text("Volver al día") }
     }) {
-        Text("¿A quién elimina el pueblo?", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("¿A quién elimina el pueblo?")
         Muted("Voten solo entre los acusados y toquen al más votado.")
         Spacer(Modifier.height(12.dp))
         candidates.filter { m.alive[it] }.forEach { a -> PlayerCard(m.names[a], false, "target-${m.names[a]}") { pick = a } }
@@ -1249,6 +1416,19 @@ fun FinalVoteScreen(game: Game, candidates: List<Int>) {
             dismissButton = { TextButton(onClick = { pick = -1 }) { Text("Cancelar") } },
         )
     }
+    if (askNobody) NobodyDialog(onDismiss = { askNobody = false }) { askNobody = false; game.vote(null) }
+}
+
+/** Confirmación antes de que el pueblo no elimine a nadie (no se puede deshacer). */
+@Composable
+fun NobodyDialog(title: String = "¿No eliminar a nadie hoy?", onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text("Nadie sale eliminado y empieza la noche.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Sí, a dormir") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 // ---------- Registro de votos ----------
@@ -1262,7 +1442,7 @@ fun VoteLogScreen(game: Game, s: Screen.VoteLog) {
         BigButton("Guardar votos") { game.saveVotes(votes.toMap(), s.eliminated) }
         TextButton(onClick = { game.saveVotes(emptyMap(), s.eliminated) }, modifier = Modifier.fillMaxWidth()) { Text("Omitir") }
     }) {
-        Text("¿Quién votó por quién?", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("¿Quién votó por quién?")
         Muted("Mañana se mostrará en el día. Toca a cada uno para anotar su voto.")
         Spacer(Modifier.height(12.dp))
         s.voters.forEach { v ->
@@ -1316,16 +1496,22 @@ fun DiscussionTimer(game: Game) {
     }
     val left = if (end > 0) ((end - now + 999) / 1000).toInt().coerceAtLeast(0) else 0
     val running = end > 0
-    Column {
-        Text(
-            "%d:%02d".format(left / 60, left % 60), fontSize = 28.sp, fontWeight = FontWeight.Bold,
-            color = if (running && left <= 10) WolfColor else MaterialTheme.colorScheme.onBackground,
-        )
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("⏱️", fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics { })
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "%d:%02d".format(left / 60, left % 60), fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                color = if (running && left <= 10) WolfColor else if (running) Moon else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (running) TextButton(onClick = { game.timerEnd = 0L }) { Text("Parar") }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(60, 120, 180, 300).forEach { secs ->
                 FilterChip(selected = false, onClick = { game.timerEnd = System.currentTimeMillis() + secs * 1000L }, label = { Text("${secs / 60} min") })
             }
-            if (running) TextButton(onClick = { game.timerEnd = 0L }) { Text("Parar") }
         }
     }
 }
@@ -1338,13 +1524,13 @@ fun VoteScreen(game: Game) {
     var pick by remember { mutableIntStateOf(-1) }
     var askNobody by remember { mutableStateOf(false) }
     Page(bottom = {
-        GhostButton("Hubo empate") { game.screen = Screen.TieSelect }
-        Spacer(Modifier.height(8.dp))
-        GhostButton("No eliminar a nadie") { askNobody = true }
-        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton("Hubo empate", Modifier.weight(1f)) { game.screen = Screen.TieSelect }
+            GhostButton("Nadie", Modifier.weight(1f)) { askNobody = true }
+        }
         TextButton(onClick = { game.screen = Screen.Day }, modifier = Modifier.fillMaxWidth()) { Text("Volver al día") }
     }) {
-        Text("¿A quién elimina el pueblo?", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("¿A quién elimina el pueblo?")
         Muted("Voten en voz alta o señalando, y toquen al más votado.")
         Spacer(Modifier.height(12.dp))
         m.aliveList().forEach { a -> PlayerCard(m.names[a], false, "target-${m.names[a]}") { pick = a } }
@@ -1357,14 +1543,7 @@ fun VoteScreen(game: Game) {
             dismissButton = { TextButton(onClick = { pick = -1 }) { Text("Cancelar") } },
         )
     }
-    if (askNobody) {
-        AlertDialog(
-            onDismissRequest = { askNobody = false },
-            title = { Text("¿No eliminar a nadie hoy?") },
-            confirmButton = { TextButton(onClick = { askNobody = false; game.vote(null) }) { Text("Sí, a dormir") } },
-            dismissButton = { TextButton(onClick = { askNobody = false }) { Text("Cancelar") } },
-        )
-    }
+    if (askNobody) NobodyDialog(onDismiss = { askNobody = false }) { askNobody = false; game.vote(null) }
 }
 
 @Composable
@@ -1376,7 +1555,7 @@ fun TieSelectScreen(game: Game) {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = { game.screen = Screen.Vote }, modifier = Modifier.fillMaxWidth()) { Text("Volver") }
     }) {
-        Text("¿Entre quiénes fue el empate?", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("¿Entre quiénes fue el empate?")
         Muted("Toca a los empatados.")
         Spacer(Modifier.height(12.dp))
         m.aliveList().forEach { a ->
@@ -1389,10 +1568,12 @@ fun TieSelectScreen(game: Game) {
 fun TieVoteScreen(game: Game, candidates: List<Int>) {
     val m = game.match ?: return
     var pick by remember { mutableIntStateOf(-1) }
+    var askTie by remember { mutableStateOf(false) }
     Page(bottom = {
-        GhostButton("Empataron otra vez") { game.vote(null) }
+        GhostButton("Empataron otra vez") { askTie = true }
+        TextButton(onClick = { game.screen = Screen.TieSelect }, modifier = Modifier.fillMaxWidth()) { Text("Volver") }
     }) {
-        Text("Desempate", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("Desempate", 28)
         Muted("Voten otra vez solo entre ellos. Si vuelven a empatar, hoy nadie muere.")
         Spacer(Modifier.height(12.dp))
         candidates.forEach { a -> PlayerCard(m.names[a], false, "target-${m.names[a]}") { pick = a } }
@@ -1405,6 +1586,7 @@ fun TieVoteScreen(game: Game, candidates: List<Int>) {
             dismissButton = { TextButton(onClick = { pick = -1 }) { Text("Cancelar") } },
         )
     }
+    if (askTie) NobodyDialog("¿Empataron otra vez?", onDismiss = { askTie = false }) { askTie = false; game.vote(null) }
 }
 
 @Composable
@@ -1419,7 +1601,8 @@ fun EliminatedScreen(game: Game, s: Screen.Eliminated) {
                 Spacer(Modifier.height(8.dp))
                 Muted("Todos a dormir… y que tengan cuidado.", align = TextAlign.Center)
             } else {
-                Text(if (s.cause == Cause.CAZADOR) "🏹" else "⚖️", fontSize = 64.sp)
+                if (m.options.revealOnDeath) RoleArt(m.roles[s.player], 120.dp)
+                else Text(if (s.cause == Cause.CAZADOR) "🏹" else "⚖️", fontSize = 64.sp)
                 Spacer(Modifier.height(12.dp))
                 Text(m.names[s.player], fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 Muted(if (s.cause == Cause.CAZADOR) "cayó por el disparo del cazador" else "fue eliminado por el pueblo", align = TextAlign.Center)
@@ -1512,17 +1695,23 @@ private fun ScoreBoard(game: Game, m: Match) {
     val (games, rows) = game.loadSession()
     if (rows.isNotEmpty()) {
         SectionTitle("Marcador · $games ${if (games == 1) "partida" else "partidas"}")
-        if (rows.size >= 2) Podium(rows.take(3))
-        rows.forEachIndexed { k, row ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (k == 0) "👑" else "${k + 1}.", fontSize = 17.sp, modifier = Modifier.width(36.dp))
-                Text(row.name, fontSize = 17.sp, fontWeight = if (k == 0) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Muted("${row.wins}🏆 ")
-                Text("${row.points} pts", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Gold)
-            }
-        }
+        SessionTable(rows)
         TextButton(onClick = { game.resetSession() }) { Text("Empezar sesión nueva") }
+    }
+}
+
+/** Podio y tabla del marcador de la sesión (al final de la partida y en Estadísticas). */
+@Composable
+fun SessionTable(rows: List<SessionRow>) {
+    if (rows.size >= 2) Podium(rows.take(3))
+    rows.forEachIndexed { k, row ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (k == 0) "👑" else "${k + 1}.", fontSize = 17.sp, modifier = Modifier.width(36.dp))
+            Text(row.name, fontSize = 17.sp, fontWeight = if (k == 0) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Muted("${row.wins}🏆 ")
+            Text("${row.points} pts", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Gold)
+        }
     }
 }
 
@@ -1655,7 +1844,7 @@ private fun NarratorAct(game: Game, m: Match, st: NarratorStep, onDone: () -> Un
                     onDone()
                 }
             }) {
-                Text("🐺 Lobos", fontSize = 30.sp, fontWeight = FontWeight.Black, color = WolfColor)
+                RoleHeader(Role.LOBO, "Lobos")
                 val pack = m.names.indices.filter { m.alive[it] && m.isWolf(it) }
                 Text("Manada: " + pack.joinToString(", ") { m.names[it] }, color = WolfColor, fontWeight = FontWeight.SemiBold)
                 if (quiet) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche no atacan." else "Primera noche tranquila: esta noche no atacan.")
@@ -1688,32 +1877,20 @@ private fun NarratorAct(game: Game, m: Match, st: NarratorStep, onDone: () -> Un
                     BigButton("Ya lo vi") { onDone() }
                 }
             }) {
-                Text(if (isSeer) "🔮 Vidente" else "🩺 Doctor", fontSize = 30.sp, fontWeight = FontWeight.Black,
-                    color = roleColor(if (isSeer) Role.VIDENTE else Role.DOCTOR))
+                RoleHeader(if (isSeer) Role.VIDENTE else Role.DOCTOR)
                 if (r == null) {
                     if (!isSeer && m.doctorLast >= 0) Muted("No puedes repetir a ${m.names[m.doctorLast]}.")
                     Text(if (isSeer) "¿A quién investigas?" else "¿A quién proteges esta noche?", fontSize = 22.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(vertical = 10.dp))
                     targets.forEach { t -> PlayerCard(m.names[t], selected == t, "target-${m.names[t]}") { selected = t } }
                 } else {
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 16.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp)).padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (r.isWolf) "🐺" else "🙂", fontSize = 56.sp)
-                            Text(m.names[r.target], fontSize = 28.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                            Text(if (r.isWolf) "ES LOBO" else "no es lobo", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                                color = if (r.isWolf) WolfColor else VillageColor)
-                            if (r.exact) Text("🌕 Es ${r.role.label}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = roleColor(r.role))
-                        }
-                    }
+                    SeerCard(m, r, Modifier.padding(top = 16.dp))
                 }
             }
         }
         Call.TESTIGO -> {
             Page(bottom = { BigButton("Ya lo vi") { onDone() } }) {
-                Text("🕯️ Testigo", fontSize = 30.sp, fontWeight = FontWeight.Black, color = Gold)
+                RoleHeader(Role.TESTIGO)
                 Spacer(Modifier.height(16.dp))
                 Text(game.witnessText(actor) ?: "Esta noche no viste nada raro.", fontSize = 21.sp, lineHeight = 29.sp)
             }

@@ -13,6 +13,8 @@ import java.security.SecureRandom
 sealed class Screen {
     data object Home : Screen()
     data object HowTo : Screen()
+    /** Estadísticas por jugador y marcador de la sesión. */
+    data object Stats : Screen()
     data object Setup : Screen()
     data class Reveal(val index: Int) : Screen()
     data class NightPass(val turn: Int) : Screen()
@@ -129,7 +131,7 @@ class Game(context: Context) {
     fun setupError(): String? = Rules.setupError(names.size, setup())
     fun aldeanos() = names.size - lobos - setup().specials()
 
-    val inGame get() = match != null && screen !is Screen.Home && screen !is Screen.HowTo && screen !is Screen.Setup && screen !is Screen.End
+    val inGame get() = match != null && screen !is Screen.Home && screen !is Screen.HowTo && screen !is Screen.Setup && screen !is Screen.Stats && screen !is Screen.End
 
     /** El reparto recomendado cambia según el modo (tablas de [Rules.recommended] y [Rules.recommendedStory]). */
     fun recommended() = if (story) Rules.recommendedStory(names.size) else Rules.recommended(names.size)
@@ -778,7 +780,7 @@ class Game(context: Context) {
     fun saveState() {
         val s = screen
         val cp = checkpoint
-        if (match == null || cp == null || s is Screen.Home || s is Screen.HowTo || s is Screen.Setup) {
+        if (match == null || cp == null || s is Screen.Home || s is Screen.HowTo || s is Screen.Setup || s is Screen.Stats) {
             prefs.edit().remove("state").apply()
         } else {
             prefs.edit().putString("state", cp).apply()

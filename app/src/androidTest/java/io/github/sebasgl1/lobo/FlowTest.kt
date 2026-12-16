@@ -141,6 +141,7 @@ class FlowTest {
             rule.onAllNodes(tagStarts("tie-"))[1].performClick()
             rule.onNodeWithText("Votar de nuevo entre ellos").performClick()
             rule.onNodeWithText("Empataron otra vez").performClick()
+            rule.onNodeWithText("Sí, a dormir").performClick()   // ahora pide confirmación
             rule.onNodeWithText("El pueblo no eliminó a nadie").assertExists()
             rule.onNodeWithText("Continuar").performClick()
             assertTrue("no empezó la noche", hasPart("Soy "))
@@ -198,8 +199,8 @@ class FlowTest {
             var sawWitness = false
             while (!has("Otra partida")) {
                 if (rule.onAllNodes(tagStarts("narrator-caption")).fetchSemanticsNodes().isNotEmpty()) sawCaption = true
-                if (has("🐺 Lobos")) sawWolves = true
-                if (has("🕯️ Testigo")) sawWitness = true
+                if (has("Lobos")) sawWolves = true
+                if (has("Testigo")) sawWitness = true
                 if (!step()) throw AssertionError("pantalla desconocida: " + dump())
                 if (++steps >= 4000) throw AssertionError("la partida no termina: " + dump())
             }
