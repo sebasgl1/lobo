@@ -628,14 +628,14 @@ private val howTo: List<Pair<String, List<Rule>>> = listOf(
         Rule("Aldeanos", "Tocan de quién sospechan. No cambia nada, pero al final se ve lo que pensaba el pueblo.", Role.ALDEANO),
         Rule("Vidente", "Descubre si alguien es lobo o no.", Role.VIDENTE),
         Rule("Doctor", "Protege a alguien. Si es la víctima, se salva. No puede repetir dos noches seguidas y solo puede protegerse a sí mismo una vez.", Role.DOCTOR),
-        Rule("Cazador", "Si muere, de noche o por votación, se lleva a alguien con él.", Role.CAZADOR),
+        Rule("Cazador", "Si muere, de noche o por votación, se lleva a alguien más.", Role.CAZADOR),
         Rule("Bufón (opcional)", "Gana si el pueblo lo elimina en una votación; la partida sigue sin él. Si lo matan de noche o lo dispara el cazador, pierde. Cuidado con votar al que parece demasiado culpable.", Role.BUFON),
         Rule("Saboteador (Modo Historia)", "Desde 7 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.", Role.SABOTEADOR),
         Rule("Testigo (Modo Historia)", "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Con narrador es un rol fijo. Si dos dicen ser el Testigo, uno miente.", Role.TESTIGO),
     ),
     "Historia" to listOf(
         Rule("📖 La escena del crimen", "Cada mañana la app cuenta quiénes estuvieron cerca del crimen: 3 personas, o 4 si son 7 jugadores o más. Al menos uno es lobo… pero los lobos escogen a un inocente para incriminarlo, que también aparece."),
-        Rule("🕯️ El testigo", "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Solo él lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres."),
+        Rule("🕯️ El testigo", "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Nadie más lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres."),
         Rule("💰 Comprar al testigo (opcional)", "Una vez por partida, los lobos pueden comprar al testigo de la noche siguiente: verá a dos inocentes."),
         Rule("🧩 Cruzar pistas", "Comparen la escena con lo que dice el testigo y con la Vidente. Quien aparece en varias pistas es el más sospechoso, pero recuerden: hay un inocente incriminado y puede haber testigos falsos."),
     ),
@@ -1047,7 +1047,7 @@ fun RevealScreen(game: Game, s: Screen.Reveal) {
                         val mates = m.wolfMates(p)
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            if (mates.isEmpty()) "Eres el único lobo" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
+                            if (mates.isEmpty()) "No tienes manada: cazas en solitario" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
                             fontSize = 17.sp, fontWeight = FontWeight.Bold, color = WolfColor, textAlign = TextAlign.Center,
                         )
                     }
@@ -1144,7 +1144,7 @@ fun NightActScreen(game: Game, turn: Int) {
         ) {
             if (m.roles[p] == Role.LOBO) {
                 val mates = m.wolfMates(p).filter { m.alive[it] }
-                Text(if (mates.isEmpty()) "Estás solo en la manada" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
+                Text(if (mates.isEmpty()) "No tienes manada: cazas en solitario" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
                     color = WolfColor, fontWeight = FontWeight.SemiBold)
                 if (m.isQuietNight) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche los lobos no atacan." else "Primera noche tranquila: esta noche los lobos no atacan.")
                 proposals.forEach { (w, t) -> Text("🐺 ${m.names[w]} propone a ${m.names[t]}", color = WolfColor, fontSize = 15.sp) }
@@ -1246,7 +1246,7 @@ fun HunterScreen(game: Game) {
             Spacer(Modifier.height(10.dp))
             Text("${m.names[h]} era el Cazador", fontSize = 26.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Muted("Antes de morir, se lleva a alguien con él. ${m.names[h]}, escoge:", align = TextAlign.Center)
+            Muted("Antes de morir, se lleva a alguien más. ${m.names[h]}, escoge:", align = TextAlign.Center)
         }
         Spacer(Modifier.height(12.dp))
         m.hunterTargets().forEach { t -> PlayerCard(m.names[t], pick == t, "target-${m.names[t]}") { pick = t } }
@@ -1605,11 +1605,11 @@ fun EliminatedScreen(game: Game, s: Screen.Eliminated) {
                 else Text(if (s.cause == Cause.CAZADOR) "🏹" else "⚖️", fontSize = 64.sp)
                 Spacer(Modifier.height(12.dp))
                 Text(m.names[s.player], fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Muted(if (s.cause == Cause.CAZADOR) "cayó por el disparo del cazador" else "fue eliminado por el pueblo", align = TextAlign.Center)
+                Muted(if (s.cause == Cause.CAZADOR) "cayó por el disparo del cazador" else "sale del juego por votación", align = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 if (s.cause == Cause.VOTO && m.roles[s.player] == Role.BUFON) {
                     Text("🃏 ¡Era el Bufón!", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Gold, textAlign = TextAlign.Center)
-                    Muted("Quería que lo eliminaran… y lo logró. Ya ganó, pero la partida sigue.", align = TextAlign.Center)
+                    Muted("Quería salir por votación… y lo logró. Ya ganó, pero la partida sigue.", align = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                 }
                 if (m.options.revealOnDeath) {

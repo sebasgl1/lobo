@@ -363,7 +363,7 @@ class Game(context: Context) {
             }
             Screen.Hunter -> if (m.pendingHunter >= 0) {
                 segs += name(m.pendingHunter); segs += clip("cazador")
-                "${m.names[m.pendingHunter]} era el cazador. Antes de morir, se lleva a alguien con él."
+                "${m.names[m.pendingHunter]} era el cazador. Antes de morir, se lleva a alguien más."
             } else null
             is Screen.Eliminated -> when {
                 s.player < 0 -> { segs += clip("nadie_eliminado"); "El pueblo no eliminó a nadie. Todos a dormir… y que tengan cuidado." }

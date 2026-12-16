@@ -10,7 +10,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Rule
@@ -109,4 +120,79 @@ class Capturas {
         listOf(2, 3, 4).forEach { v -> m.startNight(); m.act(0, v); m.act(1, v); m.resolveDawn(); if (m.winner == null) m.vote(listOf(5, 6, 7).first { m.alive[it] }) }
         show(g, Screen.End); save("6_final_lobos")
     }
+
+    // ---------- Revisión de la interfaz (sirven igual en la versión anterior, para comparar antes y después) ----------
+
+    private fun has(t: String) = rule.onAllNodes(hasText(t)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun clickFirst(prefix: String) {
+        rule.onAllNodes(SemanticsMatcher("tag $prefix") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true })
+            .onFirst().performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(500)
+    }
+
+    /** Pantalla de la noche (pasando el celular) del jugador [p], con un nombre ya tocado. */
+    private fun night(p: Int, name: String, confirm: Boolean = false) {
+        val g = game(); val m = g.match!!
+        m.startNight(); g.order = m.nightOrder()
+        show(g, Screen.NightAct(g.order.indexOf(p)))
+        rule.mainClock.advanceTimeBy(500)
+        clickFirst("target-")
+        if (confirm) rule.onNodeWithText("Confirmar").performClick()
+        save(name)
+    }
+
+    private fun afterFirstNight(): Game {
+        val g = game(); val m = g.match!!
+        m.startNight(); m.act(0, 5); m.act(1, 5); m.resolveDawn()
+        return g
+    }
+
+    @Test fun votar() { show(afterFirstNight(), Screen.Vote); save("7a_votar") }
+    @Test fun votarLetraGrande() { val g = afterFirstNight(); g.bigText = true; show(g, Screen.Vote); save("7b_votar_letra_grande") }
+    @Test fun dia() { show(afterFirstNight(), Screen.Day); save("8a_dia") }
+    @Test fun diaLetraGrande() { val g = afterFirstNight(); g.bigText = true; show(g, Screen.Day); save("8b_dia_letra_grande") }
+
+    @Test fun configuracion() {
+        val g = game(); g.match = null
+        listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo").forEach { g.addName(it) }
+        show(g, Screen.Setup); save("9a_config")
+        rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("bufon")); save("9b_config_roles")
+        runCatching {   // la versión anterior no tiene "Más opciones"
+            rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("more-options"))
+            rule.onNodeWithTag("more-options").performClick()
+        }
+        rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("big-text")); save("9c_config_opciones")
+    }
+
+    @Test fun configuracionLetraGrande() {
+        val g = game(); g.match = null; g.bigText = true
+        listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo").forEach { g.addName(it) }
+        show(g, Screen.Setup)
+        runCatching {
+            rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("more-options"))
+            rule.onNodeWithTag("more-options").performClick()
+        }
+        rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("big-text")); save("9d_config_opciones_letra_grande")
+    }
+
+    @Test fun comoJugar() {
+        val g = game(); g.match = null
+        show(g, Screen.HowTo); save("10a_como_jugar")
+        if (has("Roles")) { rule.onNodeWithText("Roles").performClick(); save("10b_como_jugar_roles") }
+    }
+
+    @Test fun nocheLobo() = night(0, "11a_noche_lobo")
+    @Test fun nocheAldeano() = night(5, "11b_noche_aldeano")
+    @Test fun vidente() = night(2, "11c_vidente", confirm = true)
+
+    @Test fun cazador() {
+        val g = game(); val m = g.match!!
+        m.startNight(); m.act(0, 4); m.act(1, 4); m.resolveDawn()
+        show(g, Screen.Hunter); save("12_cazador")
+    }
+
+    @Test fun eliminado() { show(afterFirstNight(), Screen.Eliminated(7, Cause.VOTO)); save("13_eliminado_bufon") }
+    @Test fun desempate() { show(afterFirstNight(), Screen.TieVote(listOf(6, 7))); save("14_desempate") }
+    @Test fun votacionFinal() { show(afterFirstNight(), Screen.FinalVote(listOf(6, 7))); save("15_votacion_final") }
 }
