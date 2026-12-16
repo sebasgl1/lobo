@@ -7,3 +7,4 @@ local.properties
 *.keystore
 *.jks
 !app/debug.keystore
+tools/arte_roles.html

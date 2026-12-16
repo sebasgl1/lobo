@@ -76,15 +76,17 @@ class Game(context: Context) {
     var bufon by mutableStateOf(prefs.getBoolean("bufon", false))
     /** Jugar por puntos: cada partida suma al marcador de la sesión (ganar, sobrevivir y jugadas buenas). */
     var scoring by mutableStateOf(prefs.getBoolean("scoring", false))
+    /** Eventos de la noche (niebla, luna de sangre, tormenta…). */
+    var events by mutableStateOf(prefs.getBoolean("events", false))
     /** Solo para las pruebas automáticas: el narrador no espera ni habla. */
     val fastNarrator = prefs.getBoolean("fastNarrator", false)
 
     // Partida en curso
     var match by mutableStateOf<Match?>(null)
-        private set
+        internal set   // internal: las capturas de pantalla (pruebas) arman partidas
     var screen by mutableStateOf<Screen>(Screen.Home)
     var order by mutableStateOf(listOf<Int>())
-        private set
+        internal set   // internal: las capturas de pantalla (pruebas) arman partidas
     var stage by mutableStateOf(Stage.AFTER_DAWN)
         private set
     /** Hora (ms) en que se acaba el temporizador del día; 0 = apagado. */
@@ -171,13 +173,13 @@ class Game(context: Context) {
             .putBoolean("story", story).putInt("witnessEvery", witnessEvery).putBoolean("corruption", corruption)
             .putBoolean("accusation", accusation).putBoolean("anonSuspicions", anonSuspicions).putBoolean("voteLog", voteLog)
             .putBoolean("sound", sound).putBoolean("narrator", narrator)
-            .putBoolean("saboteador", saboteador).putBoolean("bufon", bufon).putBoolean("scoring", scoring)
+            .putBoolean("saboteador", saboteador).putBoolean("bufon", bufon).putBoolean("scoring", scoring).putBoolean("events", events)
             .apply()
     }
 
     private fun options() = Options(
         revealOnDeath = revealOnDeath, quietFirstNight = quietFirstNight,
-        story = story, witnessEvery = witnessEvery, corruption = corruption, narrator = narrator,
+        story = story, witnessEvery = witnessEvery, corruption = corruption, narrator = narrator, events = events,
         // Balance del Modo Historia: testigo desde la 2ª noche, escena de 3 o 4 según el grupo y testigo difícil
         witnessFrom = 2, sceneSize = Rules.sceneSize(names.size), witnessInScene = story,
     )
@@ -282,9 +284,16 @@ class Game(context: Context) {
         val m = match ?: return Voz.EMPTY
         val story = m.options.story
         return when (c) {
-            Call.INTRO -> if (m.night == 1)
-                Voz.clip("Cae la noche sobre el pueblo. Todos, cierren los ojos. Mientras dure la noche, golpeen suavemente la mesa con los dedos.", "intro_1")
-                else (m.night % intros.size).let { Voz.clip(intros[it], "intro_${it + 2}") }
+            Call.INTRO -> {
+                val base = if (m.night == 1)
+                    Voz.clip("Cae la noche sobre el pueblo. Todos, cierren los ojos. Mientras dure la noche, golpeen suavemente la mesa con los dedos.", "intro_1")
+                    else (m.night % intros.size).let { Voz.clip(intros[it], "intro_${it + 2}") }
+                val o = m.omen
+                if (o == null) base else {
+                    val line = omenAnnouncement(o)
+                    Voz("${base.text} $line", base.segs + Voz.Seg.Line(VozIds.omen(o), line))
+                }
+            }
             Call.LOBOS -> {
                 val first = m.night == 1
                 val head = if (first) "Lobos, abran los ojos y reconózcanse." else "Lobos, abran los ojos."
@@ -347,6 +356,7 @@ class Game(context: Context) {
                     sc.suspects.forEachIndexed { i, p -> segs += name(p); segs += clip("act_${sp.acts[i]}") }
                     segs += clip("escena_final")
                 }
+                omenDawnLines().forEach { l -> append(" $l"); segs += Voz.Seg.Line(null, l) }
                 if (m.pendingHunter < 0 && m.winner == null) { append(" Ahora, el pueblo debe discutir."); segs += clip("discutir") }
             }
             Screen.Hunter -> if (m.pendingHunter >= 0) {
@@ -380,6 +390,33 @@ class Game(context: Context) {
             else -> null
         } ?: return null
         return Voz(text, segs)
+    }
+
+    // ---------- Eventos de la noche ----------
+
+    /** Lo que se anuncia al caer la noche. */
+    fun omenAnnouncement(o: Omen) = "${o.title}. ${o.text}"
+
+    /** Lo que se cuenta al amanecer por el evento de la noche (aullidos, paloma, tormenta). */
+    fun omenDawnLines(): List<String> {
+        val m = match ?: return emptyList()
+        if (m.winner != null) return emptyList()
+        return when (m.omen) {
+            Omen.AULLIDO -> m.wolvesAlive().let { w ->
+                listOf(if (w == 1) "Se oyó un solo aullido en el bosque: queda un lobo." else "Se oyeron $w aullidos en el bosque: quedan $w lobos.")
+            }
+            Omen.PALOMA -> m.dove.let { d -> if (d >= 0 && m.alive[d]) listOf("Una paloma blanca se posó sobre ${m.names[d]}: es inocente.") else emptyList() }
+            Omen.TORMENTA -> listOf("Llegó la tormenta: hoy no habrá votación.")
+            else -> emptyList()
+        }
+    }
+
+    /** Tormenta: el día termina sin votación y cae la noche. */
+    fun stormSkip() {
+        val m = match ?: return
+        m.vote(null)
+        stage = Stage.AFTER_VOTE
+        beginNight()
     }
 
     /** Registra la acción del turno y devuelve lo que vio la Vidente, si aplica. */
@@ -589,6 +626,8 @@ class Game(context: Context) {
                 is Event.CorruptionUsed -> "💰 Los lobos compraron al testigo de la noche siguiente"
                 is Event.FrameVote -> if (m.options.narrator) "🎭 Los lobos incriminaron a ${n(e.target)}" else "🎭 ${n(e.wolf)} quiso incriminar a ${n(e.target)}"
                 is Event.VoteCast -> null
+                is Event.OmenNight -> "${e.omen.emoji} ${e.omen.title}"
+                is Event.Dove -> "🕊️ La paloma señaló a ${n(e.player)} como inocente"
                 is Event.Propose, is Event.Suspect -> null
             }
         }
@@ -697,7 +736,7 @@ class Game(context: Context) {
         o.put("corruptNext", m.corruptNext).put("corruptUsed", m.corruptionUsed).put("narrator", m.options.narrator)
         o.put("witnessFrom", m.options.witnessFrom).put("sceneSize", m.options.sceneSize)
             .put("witnessInScene", m.options.witnessInScene).put("guest", m.sceneGuest)
-        o.put("stage", stage.name)
+        o.put("stage", stage.name).put("events", m.options.events)
         o.put("order", JSONArray().also { a -> order.forEach { a.put(it) } })
         o.put("log", JSONArray().also { a -> m.log.forEach { a.put(eventJson(it)) } })
         when (s) {
@@ -764,7 +803,7 @@ class Game(context: Context) {
                 story = o.optBoolean("story", false), witnessEvery = o.optInt("witnessEvery", 1), corruption = o.optBoolean("corruption", false),
                 narrator = o.optBoolean("narrator", false),
                 witnessFrom = o.optInt("witnessFrom", 1), sceneSize = o.optInt("sceneSize", 3),
-                witnessInScene = o.optBoolean("witnessInScene", false),
+                witnessInScene = o.optBoolean("witnessInScene", false), events = o.optBoolean("events", false),
             )
             val m = Match(nm, rl, opts, rng)
             m.restore(al, o.getInt("night"), o.getInt("docLast"), o.getBoolean("docSelf"), o.getInt("hunter"), win, ev)
@@ -826,6 +865,8 @@ class Game(context: Context) {
             is Event.Witness -> o.put("k", "wit").put("a", e.witness).put("b", e.a).put("d", e.b).put("c", e.corrupted)
             is Event.CorruptionUsed -> o.put("k", "corrupt")
             is Event.VoteCast -> o.put("k", "votecast").put("a", e.voter).put("b", e.target)
+            is Event.OmenNight -> o.put("k", "omen").put("n", e.night).put("o", e.omen.name)
+            is Event.Dove -> o.put("k", "dove").put("b", e.player)
         }
         return o
     }
@@ -847,6 +888,8 @@ class Game(context: Context) {
         "wit" -> Event.Witness(o.getInt("a"), o.getInt("b"), o.getInt("d"), o.getBoolean("c"))
         "corrupt" -> Event.CorruptionUsed
         "votecast" -> Event.VoteCast(o.getInt("a"), o.getInt("b"))
+        "omen" -> Event.OmenNight(o.getInt("n"), Omen.valueOf(o.getString("o")))
+        "dove" -> Event.Dove(o.getInt("b"))
         else -> null
     }
 

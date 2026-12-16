@@ -14,6 +14,8 @@ data class Voz(val text: String, val segs: List<Seg>) {
         data class Clip(val id: String) : Seg
         /** Nombre de un jugador: suena su grabación si existe; si no, lo dice la voz de Android. */
         data class Name(val name: String) : Seg
+        /** Frase que puede no estar grabada: suena [id] si existe; si no (o sin id), la dice la voz de Android. */
+        data class Line(val id: String?, val text: String) : Seg
     }
 
     companion object {
@@ -42,6 +44,8 @@ object VozIds {
 
     fun role(r: Role) = "era_" + r.name.lowercase()
 
+    fun omen(o: Omen) = "evento_" + o.name.lowercase()
+
     /** Frases del guion que puede pedir la app (para revisar en las pruebas que no haya ids inventados). */
     val PHRASES: Set<String> = buildSet {
         (1..5).forEach { add("intro_$it") }
@@ -51,6 +55,7 @@ object VozIds {
             "nadie_tranquila", "rol_secreto", "escena_cerca", "escena_final", "discutir", "cazador", "eliminado",
             "eliminado_bufon", "disparo", "nadie_eliminado", "tres", "dos", "uno", "senalen", "defensa",
             "tiempo", "ganan_lobos", "gana_pueblo", "bufon_gano", "esta_vivo", "prueba"))
+        Omen.entries.forEach { add(omen(it)) }
         (1..4).forEach { add("muerte_$it") }
         Role.entries.forEach { add(role(it)) }
         (0..7).forEach { add("escena_muerto_$it"); add("escena_salvado_$it"); add("escena_ruidos_$it") }

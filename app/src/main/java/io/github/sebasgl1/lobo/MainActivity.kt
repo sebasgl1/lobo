@@ -14,6 +14,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -237,7 +247,9 @@ fun App(game: Game, fx: SoundFx) {
         LocalDensity provides Density(density.density, density.fontScale * if (game.bigText) 1.2f else 1f),
         LocalFx provides fx,
     ) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(StableInsets)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SkyBackground(skyFor(s, game.match?.winner))
+        Box(Modifier.fillMaxSize().windowInsetsPadding(StableInsets)) {
             AnimatedContent(targetState = s, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
                 when (screen) {
                     Screen.Home -> HomeScreen(game)
@@ -262,12 +274,14 @@ fun App(game: Game, fx: SoundFx) {
                     is Screen.NarratorNight -> NarratorNightScreen(game, screen.step)
                 }
             }
+            if (s == Screen.End) game.match?.winner?.let { Celebration(wolves = it == Team.LOBOS) }
             if (!isPrivate(s)) {
                 TextButton(
                     onClick = { game.sound = !game.sound; game.saveConfig() },
                     modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).testTag("sound-toggle"),
                 ) { Text(if (game.sound) "🔊" else "🔇", fontSize = 20.sp) }
             }
+        }
         }
     }
 
@@ -369,8 +383,11 @@ fun PlayerCard(name: String, selected: Boolean, tag: String, onClick: () -> Unit
 
 @Composable
 fun RoleChip(r: Role) {
-    Box(Modifier.background(roleColor(r).copy(alpha = 0.18f), RoundedCornerShape(99.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Text("${r.emoji} ${r.label}", color = roleColor(r), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    Row(Modifier.background(roleColor(r).copy(alpha = 0.18f), RoundedCornerShape(99.dp)).padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RoleArt(r, 26.dp, ring = false)
+        Spacer(Modifier.width(6.dp))
+        Text(r.label, color = roleColor(r), fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }
 
@@ -402,9 +419,8 @@ fun HomeScreen(game: Game) {
         GhostButton("Cómo jugar") { game.screen = Screen.HowTo }
     }) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🌕", fontSize = 80.sp)
-            Text("🐺", fontSize = 56.sp)
-            Spacer(Modifier.height(8.dp))
+            RoleArt(Role.LOBO, 150.dp)
+            Spacer(Modifier.height(14.dp))
             Text("Lobo", fontSize = 48.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
             Spacer(Modifier.height(6.dp))
             Muted("El pueblo duerme… pero no todos.", align = TextAlign.Center)
@@ -548,6 +564,7 @@ fun HowToScreen(game: Game) {
             "🕯️ Modo Historia: el testigo" to "Desde la segunda noche, algunas noches un aldeano es testigo: ve a dos personas y una de ellas es lobo. Solo él lo sabe. Ojo: a veces el inocente que vio también sale en la escena, así que no basta con cruzar nombres.",
             "🗡️ Saboteador" to "En Modo Historia desde 7 jugadores. Juega con los lobos, pero ellos no saben quién es, y la Vidente lo ve como inocente. Gana si ganan los lobos. Que alguien salga 'inocente' no lo libra de sospecha.",
             "🃏 Bufón (opcional)" to "Gana si el pueblo lo elimina en una votación; la partida sigue sin él. Si lo matan de noche o lo dispara el cazador, pierde. Cuidado con votar al que parece demasiado culpable.",
+            "🌙 Eventos de la noche (opcional)" to "Desde la segunda noche, a veces pasa algo especial y se anuncia a todos. Ayudan a los lobos: 🌫️ Niebla (la Vidente no ve), 🩸 Luna de sangre (el Doctor no protege) y ⛈️ Tormenta (al otro día no se vota). Ayudan al pueblo: 🌑 Luna nueva (los lobos no atacan), 🐺 Aullidos (se sabe cuántos lobos quedan), 🌕 Luna clara (la Vidente ve el rol exacto) y 🕊️ Paloma blanca (señala a un inocente).",
             "⚖️ Balance" to "El reparto recomendado de cada modo se escogió simulando miles de partidas por cada número de jugadores, para que pueblo y lobos ganen más o menos la mitad de las veces. En Modo Historia también se ajustan la escena, el testigo y el Saboteador.",
             "🎙️ Modo narrador" to "El celular queda en el centro de la mesa y una voz hace de narrador, como en el juego de siempre: todos cierran los ojos y solo abre los ojos el rol que llaman, que toca su elección en la pantalla. Sirve con Clásico y con Historia.",
             "🤫 Para no delatarse" to "El narrador llama a todos los roles aunque ya hayan muerto, y cada turno dura parecido. Mientras sea de noche, golpeen suavemente la mesa con los dedos para tapar los toques en la pantalla.",
@@ -722,6 +739,8 @@ fun SetupScreen(game: Game) {
                 SwitchRow("Primera noche tranquila", "La primera noche nadie muere; solo actúa la Vidente", game.quietFirstNight) { game.quietFirstNight = it; game.saveConfig() }
                 SwitchRow("Ronda de acusación", "Antes de votar, todos señalan y los dos más señalados se defienden", game.accusation, tag = "accusation") { game.accusation = it; game.saveConfig() }
                 SwitchRow("Registro de votos", "Después de votar, anotar quién votó por quién", game.voteLog) { game.voteLog = it; game.saveConfig() }
+                SwitchRow("🌙 Eventos de la noche", "Desde la 2ª noche, a veces pasa algo especial: niebla, luna de sangre, tormenta, luna nueva, aullidos, luna clara o una paloma blanca",
+                    game.events, tag = "events") { game.events = it; game.saveConfig() }
                 SwitchRow("🏆 Jugar por puntos", "Marcador de la sesión: ganar, sobrevivir y las buenas jugadas suman puntos" +
                     if (game.scoring && !game.voteLog) ". Con registro de votos también se premia votar por un lobo" else "",
                     game.scoring, tag = "scoring") { game.scoring = it; game.saveConfig() }
@@ -842,8 +861,8 @@ fun RevealScreen(game: Game, s: Screen.Reveal) {
                     Muted("Se oculta al soltar. Que nadie más mire 👀", align = TextAlign.Center)
                 } else {
                     val r = m.roles[p]
-                    Text(r.emoji, fontSize = 64.sp)
-                    Spacer(Modifier.height(6.dp))
+                    RoleArt(r, 132.dp)
+                    Spacer(Modifier.height(10.dp))
                     Text("Eres ${r.label}", fontSize = 34.sp, fontWeight = FontWeight.Black, color = roleColor(r), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
                     Muted(roleDescription(r), align = TextAlign.Center)
@@ -877,13 +896,30 @@ fun NightPassScreen(game: Game, turn: Int) {
     Page(scroll = false, bottom = { BigButton("Soy ${m.names[p]}") { game.screen = Screen.NightAct(turn) } }) {
         Muted("🌙 Noche ${m.night} · turno ${turn + 1} de ${game.order.size}")
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🌙", fontSize = 64.sp)
-            Spacer(Modifier.height(12.dp))
             Muted("Pásale el celular a", align = TextAlign.Center)
             Text(m.names[p], fontSize = 40.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Muted("Inclina el celular para que nadie más vea.", align = TextAlign.Center)
+            m.omen?.let { o ->
+                Spacer(Modifier.height(20.dp))
+                OmenCard(o, if (turn == 0) "Léanlo en voz alta antes de empezar" else null)
+            }
         }
+    }
+}
+
+/** Tarjeta del evento de la noche (es información pública: todos la pueden ver). */
+@Composable
+fun OmenCard(o: Omen, note: String? = null) {
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(18.dp)).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(o.emoji, fontSize = 40.sp)
+        Text(o.title, fontSize = 20.sp, fontWeight = FontWeight.Black, color = Gold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text(o.text, fontSize = 16.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
+        if (note != null) Muted(note, Modifier.padding(top = 6.dp), align = TextAlign.Center)
     }
 }
 
@@ -930,11 +966,12 @@ fun NightActScreen(game: Game, turn: Int) {
             RoleChip(m.roles[p])
         }
         Spacer(Modifier.height(14.dp))
+        m.omen?.let { o -> if (o == Omen.NIEBLA || o == Omen.SANGRE || o == Omen.LUNA_CLARA || o == Omen.LUNA_NUEVA) Muted("${o.emoji} ${o.title}: ${o.text}", Modifier.padding(bottom = 8.dp)) }
         if (m.roles[p] == Role.LOBO) {
             val mates = m.wolfMates(p).filter { m.alive[it] }
             Text(if (mates.isEmpty()) "Estás solo en la manada" else "Tu manada: " + mates.joinToString(", ") { m.names[it] },
                 color = WolfColor, fontWeight = FontWeight.SemiBold)
-            if (m.isQuietNight) Muted("Primera noche tranquila: esta noche los lobos no atacan.")
+            if (m.isQuietNight) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche los lobos no atacan." else "Primera noche tranquila: esta noche los lobos no atacan.")
             proposals.forEach { (w, t) -> Text("🐺 ${m.names[w]} propone a ${m.names[t]}", color = WolfColor, fontSize = 15.sp) }
             Spacer(Modifier.height(8.dp))
         }
@@ -965,6 +1002,7 @@ fun NightActScreen(game: Game, turn: Int) {
                         Text(m.names[r.target], fontSize = 28.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                         Text(if (r.isWolf) "ES LOBO" else "no es lobo", fontSize = 22.sp, fontWeight = FontWeight.Bold,
                             color = if (r.isWolf) WolfColor else VillageColor)
+                        if (r.exact) Text("🌕 Es ${r.role.label}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = roleColor(r.role))
                     }
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -994,8 +1032,8 @@ fun DawnScreen(game: Game, s: Screen.Dawn) {
     Page(bottom = { BigButton("Continuar") { game.next() } }) {
         Spacer(Modifier.height(20.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("☀️", fontSize = 64.sp)
-            Text("Día ${m.night}", fontSize = 32.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.height(40.dp))
+            Text("Día ${m.night}", fontSize = 36.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(14.dp))
             Text(game.dawnText(s.deaths, s.saved), fontSize = 21.sp, textAlign = TextAlign.Center, lineHeight = 29.sp)
             s.deaths.forEach { d ->
@@ -1011,6 +1049,10 @@ fun DawnScreen(game: Game, s: Screen.Dawn) {
             game.sceneLines()?.let { (head, who) ->
                 Spacer(Modifier.height(20.dp))
                 SceneCard(head, who)
+            }
+            game.omenDawnLines().forEach { l ->
+                Spacer(Modifier.height(14.dp))
+                Text("${m.omen?.emoji ?: ""} $l", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Gold, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(18.dp))
             if (m.options.narrator) {
@@ -1047,7 +1089,9 @@ fun HunterScreen(game: Game) {
 fun DayScreen(game: Game) {
     val m = game.match ?: return
     Page(bottom = {
-        if (game.accusation) {
+        if (m.stormDay) {
+            BigButton("⛈️ Hoy no se vota: empezar la noche") { game.stormSkip() }
+        } else if (game.accusation) {
             BigButton("Empezar la acusación") { game.startAccusation() }
             TextButton(onClick = { game.screen = Screen.Vote }, modifier = Modifier.fillMaxWidth()) { Text("Saltar a la votación") }
         } else {
@@ -1055,7 +1099,8 @@ fun DayScreen(game: Game) {
         }
     }) {
         Text("☀️ Día ${m.night}", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Muted("Discutan quién puede ser lobo.")
+        Muted(if (m.stormDay) "Por la tormenta hoy no hay votación, pero pueden discutir." else "Discutan quién puede ser lobo.")
+        game.omenDawnLines().forEach { l -> Text("${m.omen?.emoji ?: ""} $l", color = Gold, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
         game.sceneLines()?.let { (head, who) ->
             Spacer(Modifier.height(12.dp))
             SceneCard(head, who)
@@ -1408,17 +1453,32 @@ fun EndScreen(game: Game) {
         GhostButton("Cambiar jugadores") { game.screen = Screen.Setup }
     }) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (w == Team.LOBOS) "🐺" else "👨‍🌾", fontSize = 64.sp)
-            Text(if (w == Team.LOBOS) "¡Ganan los lobos!" else "¡Gana el pueblo!", fontSize = 30.sp, fontWeight = FontWeight.Black,
+            WinnerBadge(w)
+            Spacer(Modifier.height(10.dp))
+            Text(if (w == Team.LOBOS) "¡Ganan los lobos!" else "¡Gana el pueblo!", fontSize = 32.sp, fontWeight = FontWeight.Black,
                 color = if (w == Team.LOBOS) WolfColor else VillageColor, textAlign = TextAlign.Center)
+            Muted("Después de ${m.night} ${if (m.night == 1) "noche" else "noches"}", align = TextAlign.Center)
             if (m.bufonWon) Text("🃏 …y el Bufón también ganó", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Gold)
             if (w == Team.LOBOS && m.roles.contains(Role.SABOTEADOR)) Muted("🗡️ El Saboteador gana con ellos", align = TextAlign.Center)
         }
         SectionTitle("Roles")
-        m.names.indices.forEach { i ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(m.names[i] + if (!m.alive[i]) " ✝" else "", fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${m.roles[i].emoji} ${m.roles[i].label}" + if (m.isWinner(i)) " 🏆" else "", color = roleColor(m.roles[i]), fontWeight = FontWeight.SemiBold)
+        // Primero los ganadores
+        m.names.indices.sortedBy { if (m.isWinner(it)) 0 else 1 }.forEach { i ->
+            val win = m.isWinner(i)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    .background(if (win) roleColor(m.roles[i]).copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoleArt(m.roles[i], 40.dp, ring = win)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.names[i] + if (!m.alive[i]) " ✝" else "", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (m.alive[i]) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(m.roles[i].label, color = roleColor(m.roles[i]), fontSize = 14.sp)
+                }
+                if (win) Text("🏆", fontSize = 20.sp)
             }
         }
         if (game.scoring) ScoreBoard(game, m)
@@ -1452,6 +1512,7 @@ private fun ScoreBoard(game: Game, m: Match) {
     val (games, rows) = game.loadSession()
     if (rows.isNotEmpty()) {
         SectionTitle("Marcador · $games ${if (games == 1) "partida" else "partidas"}")
+        if (rows.size >= 2) Podium(rows.take(3))
         rows.forEachIndexed { k, row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (k == 0) "👑" else "${k + 1}.", fontSize = 17.sp, modifier = Modifier.width(36.dp))
@@ -1597,7 +1658,7 @@ private fun NarratorAct(game: Game, m: Match, st: NarratorStep, onDone: () -> Un
                 Text("🐺 Lobos", fontSize = 30.sp, fontWeight = FontWeight.Black, color = WolfColor)
                 val pack = m.names.indices.filter { m.alive[it] && m.isWolf(it) }
                 Text("Manada: " + pack.joinToString(", ") { m.names[it] }, color = WolfColor, fontWeight = FontWeight.SemiBold)
-                if (quiet) Muted("Primera noche tranquila: esta noche no atacan.")
+                if (quiet) Muted(if (m.omen == Omen.LUNA_NUEVA) "Luna nueva: esta noche no atacan." else "Primera noche tranquila: esta noche no atacan.")
                 if (!quiet) {
                     Text("¿A quién atacan?", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                     targets.forEach { t -> PlayerCard(m.names[t], selected == t, "target-${m.names[t]}") { selected = t; if (frame == t) frame = -1 } }
@@ -1644,6 +1705,7 @@ private fun NarratorAct(game: Game, m: Match, st: NarratorStep, onDone: () -> Un
                             Text(m.names[r.target], fontSize = 28.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                             Text(if (r.isWolf) "ES LOBO" else "no es lobo", fontSize = 22.sp, fontWeight = FontWeight.Bold,
                                 color = if (r.isWolf) WolfColor else VillageColor)
+                            if (r.exact) Text("🌕 Es ${r.role.label}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = roleColor(r.role))
                         }
                     }
                 }
@@ -1657,5 +1719,46 @@ private fun NarratorAct(game: Game, m: Match, st: NarratorStep, onDone: () -> Un
             }
         }
         else -> LaunchedEffect(st) { onDone() }
+    }
+}
+
+// ---------- Final vistoso ----------
+
+/** Medallón grande del equipo ganador, que late suave. */
+@Composable
+fun WinnerBadge(w: Team) {
+    val pulse by rememberInfiniteTransition(label = "win").animateFloat(
+        0.94f, 1.04f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "pulse",
+    )
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val grow by animateFloatAsState(if (shown) 1f else 0.3f, spring(dampingRatio = 0.45f, stiffness = 120f), label = "grow")
+    Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
+        RoleArt(if (w == Team.LOBOS) Role.LOBO else Role.ALDEANO, 150.dp, Modifier.graphicsLayer { scaleX = grow * pulse; scaleY = grow * pulse })
+    }
+}
+
+/** Podio de la sesión: 2.º, 1.º y 3.º con alturas distintas. */
+@Composable
+private fun Podium(top: List<SessionRow>) {
+    val order = listOfNotNull(top.getOrNull(1)?.let { it to 2 }, top[0] to 1, top.getOrNull(2)?.let { it to 3 })
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
+        order.forEach { (row, place) ->
+            val h by animateDpAsState(if (shown) (when (place) { 1 -> 110; 2 -> 80; else -> 60 }).dp else 0.dp,
+                spring(dampingRatio = 0.6f, stiffness = 90f), label = "podio")
+            val c = when (place) { 1 -> Gold; 2 -> Color(0xFFC9CCD8); else -> HunterColor }
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (place == 1) "👑" else "", fontSize = 22.sp)
+                Text(row.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text("${row.points} pts", color = c, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(h).background(Brush.verticalGradient(listOf(c.copy(alpha = 0.55f), c.copy(alpha = 0.15f))), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+                    contentAlignment = Alignment.TopCenter,
+                ) { Text("$place", fontSize = 26.sp, fontWeight = FontWeight.Black, color = Ink, modifier = Modifier.padding(top = 6.dp)) }
+            }
+        }
     }
 }

@@ -22,9 +22,9 @@ class BalanceSim {
     private var bufonWins = 0
 
     /** Una partida simulada; devuelve true si gana el pueblo. */
-    private fun play(n: Int, setup: RoleSetup, story: Boolean, town: Double, wolf: Double, rng: Random): Boolean {
+    private fun play(n: Int, setup: RoleSetup, story: Boolean, town: Double, wolf: Double, rng: Random, events: Boolean = false): Boolean {
         val names = (1..n).map { "J$it" }
-        val opts = Options(story = story, witnessEvery = 2, witnessFrom = 2, sceneSize = Rules.sceneSize(n), witnessInScene = story)
+        val opts = Options(story = story, witnessEvery = 2, witnessFrom = 2, sceneSize = Rules.sceneSize(n), witnessInScene = story, events = events)
         val m = Match(names, Rules.assignRoles(names, setup, emptyMap(), rng), opts, rng)
         val checked = mutableSetOf<Int>()          // a quién ya miró la vidente
         val foundWolves = mutableSetOf<Int>()      // lobos que conoce la vidente
@@ -42,6 +42,7 @@ class BalanceSim {
             }
             if (m.roles[p] == Role.BUFON) w *= 1.5                      // se hace el sospechoso a propósito
             if (seerOut && p in checked && p !in foundWolves) w *= 0.3   // la vidente lo "limpió" (¡aunque sea el Saboteador!)
+            if (p == m.dove) w *= 0.1                                    // la paloma lo señaló inocente
             return w
         }
         fun pick(cands: List<Int>, wf: (Int) -> Double): Int {
@@ -85,6 +86,7 @@ class BalanceSim {
             if (m.winner != null) break
 
             // ---- Día ----
+            if (m.stormDay) { m.vote(null); continue }                   // tormenta: no se vota
             val alive = m.aliveList()
             val knownWolf = foundWolves.firstOrNull { m.alive[it] }
             var target: Int? = null
@@ -111,10 +113,10 @@ class BalanceSim {
         return m.winner == Team.PUEBLO
     }
 
-    private fun rate(n: Int, s: RoleSetup, story: Boolean, town: Double, wolf: Double, seed: Long, g: Int = games): Double {
+    private fun rate(n: Int, s: RoleSetup, story: Boolean, town: Double, wolf: Double, seed: Long, g: Int = games, events: Boolean = false): Double {
         val rng = Random(seed)
         var w = 0
-        repeat(g) { if (play(n, s, story, town, wolf, rng)) w++ }
+        repeat(g) { if (play(n, s, story, town, wolf, rng, events)) w++ }
         return 100.0 * w / g
     }
 
@@ -160,6 +162,15 @@ class BalanceSim {
             bufonWins = 0
             val b = rate(n, rec.copy(bufon = true), false, 0.5, 0.5, 99L + n)
             out.appendLine("n=$n: pueblo sin Bufón ${"%.0f".format(a)}% · con Bufón ${"%.0f".format(b)}% · el Bufón gana ${"%.0f".format(100.0 * bufonWins / games)}%")
+        }
+        // Eventos de la noche: deberían mover poco el balance (unos ayudan a los lobos y otros al pueblo)
+        out.appendLine()
+        out.appendLine("===== EVENTOS DE LA NOCHE (reparto recomendado, habilidad media) =====")
+        for (story in listOf(false, true)) for (n in listOf(6, 8, 10, 12, 14)) {
+            val rec = if (story) Rules.recommendedStory(n) else Rules.recommended(n)
+            val a = rate(n, rec, story, 0.5, 0.5, 555L + n)
+            val b = rate(n, rec, story, 0.5, 0.5, 555L + n, events = true)
+            out.appendLine("${if (story) "Historia" else "Clásico "} n=$n: pueblo sin eventos ${"%.0f".format(a)}% · con eventos ${"%.0f".format(b)}% (${"%+.0f".format(b - a)})")
         }
         File("build").mkdirs()
         File("build/simulaciones.txt").writeText(out.toString())

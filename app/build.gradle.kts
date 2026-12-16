@@ -46,6 +46,14 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+// Capturas de pantalla en la JVM (Robolectric): solo con LOBO_SHOTS=1, no en el CI
+tasks.withType<Test>().configureEach {
+    if (System.getenv("LOBO_SHOTS") == null) exclude("**/Capturas*")
 }
 
 dependencies {
@@ -58,6 +66,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

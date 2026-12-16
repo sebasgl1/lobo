@@ -209,6 +209,7 @@ class SoundFx(private val ctx: Context) {
                         val id = VozIds.name(seg.name)
                         if (id in clips) playClip(id) else speakTts(seg.name, 0.86f)
                     }
+                    is Voz.Seg.Line -> if (seg.id != null && seg.id in clips) playClip(seg.id) else speakTts(seg.text, 0.86f)
                 }
                 if (i < v.segs.lastIndex && gen == voiceGen) delay(gapAfter(seg, v.segs[i + 1]))
             }

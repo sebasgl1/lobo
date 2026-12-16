@@ -49,7 +49,23 @@ data class Options(
     val corruption: Boolean = false,
     /** Modo narrador: el celular queda en la mesa y la voz llama a cada rol con los ojos cerrados. */
     val narrator: Boolean = false,
+    /** Eventos de la noche: desde la 2ª noche, a veces pasa algo especial (niebla, luna de sangre…). */
+    val events: Boolean = false,
 )
+
+/**
+ * Eventos de la noche (opcionales). Se anuncian a todos al caer la noche. [helps] dice a quién favorece,
+ * para mantener el balance: unos ayudan a los lobos y otros al pueblo.
+ */
+enum class Omen(val emoji: String, val title: String, val text: String, val helps: Team) {
+    NIEBLA("🌫️", "Niebla espesa", "La niebla no deja ver nada: esta noche la Vidente no descubre a nadie.", Team.LOBOS),
+    SANGRE("🩸", "Luna de sangre", "Esta noche el Doctor no puede proteger a nadie.", Team.LOBOS),
+    TORMENTA("⛈️", "Tormenta", "Se acerca una tormenta: mañana el pueblo no podrá votar.", Team.LOBOS),
+    LUNA_NUEVA("🌑", "Luna nueva", "Sin luz de luna, los lobos no salen a cazar esta noche.", Team.PUEBLO),
+    AULLIDO("🐺", "Aullidos en el bosque", "Al amanecer, el pueblo sabrá cuántos lobos siguen vivos.", Team.PUEBLO),
+    LUNA_CLARA("🌕", "Luna clara", "La luna brilla tanto que esta noche la Vidente verá el rol exacto de quien mire.", Team.PUEBLO),
+    PALOMA("🕊️", "Paloma blanca", "Al amanecer, una paloma blanca se posará sobre alguien inocente.", Team.PUEBLO),
+}
 
 /** Todo lo que pasa en la partida, en orden. De aquí salen la línea de tiempo y el guardado. */
 sealed class Event {
@@ -70,6 +86,9 @@ sealed class Event {
     data class Witness(val witness: Int, val a: Int, val b: Int, val corrupted: Boolean) : Event()
     data object CorruptionUsed : Event()
     data class VoteCast(val voter: Int, val target: Int) : Event()
+    // Eventos de la noche
+    data class OmenNight(val night: Int, val omen: Omen) : Event()
+    data class Dove(val player: Int) : Event()
 }
 
 /** A quién llama el narrador, en orden, durante la noche. */
@@ -78,13 +97,16 @@ enum class Call { INTRO, LOBOS, DOCTOR, VIDENTE, TESTIGO, AMANECER }
 /** Un llamado del narrador. actor = -1: ese rol ya murió y el turno se simula para no delatarlo. */
 data class NarratorStep(val call: Call, val actor: Int)
 
-data class SeerResult(val target: Int, val isWolf: Boolean, val role: Role)
+/** Lo que ve la Vidente. [exact]: con Luna clara ve el rol exacto (el Saboteador sigue viéndose como Aldeano). */
+data class SeerResult(val target: Int, val isWolf: Boolean, val role: Role, val exact: Boolean = false)
 
 data class DawnResult(val deaths: List<Int>, val saved: Boolean, val scene: List<Int> = emptyList())
 
 /** Reglas puras, sin nada de Android, para poder probarlas en cada compilación. */
 object Rules {
     const val MIN_PLAYERS = 5
+    /** Probabilidad de que una noche (desde la 2ª) tenga evento, si están activados. */
+    const val OMEN_CHANCE = 0.35
 
     /**
      * Reparto recomendado del Modo Clásico, escogido con el simulador de balance (BalanceSim, 10.000 partidas
@@ -234,7 +256,49 @@ class Match(
         protectTarget = -1
         acted.clear()
         log.add(Event.Night(night))
+        chooseOmen()
         chooseWitness()
+    }
+
+    /** Evento de la noche en curso (se mantiene durante el día siguiente), o null. */
+    val omen: Omen? get() {
+        for (i in log.indices.reversed()) {
+            val e = log[i]
+            if (e is Event.OmenNight) return if (e.night == night) e.omen else null
+            if (e is Event.Night) return null   // el evento se anota justo después de Night
+        }
+        return null
+    }
+
+    /** Paloma blanca: el inocente señalado esta mañana, o -1. */
+    val dove: Int get() {
+        for (i in log.indices.reversed()) {
+            val e = log[i]
+            if (e is Event.Dove) return e.player
+            if (e is Event.Night) return -1
+        }
+        return -1
+    }
+
+    /** Tormenta: hoy el pueblo no vota. */
+    val stormDay get() = omen == Omen.TORMENTA
+
+    /** El rol está en la partida y su efecto se nota (vivo, o muerto pero en secreto). */
+    private fun roleActive(r: Role) = holder(r).let { it >= 0 && (alive[it] || !options.revealOnDeath) }
+
+    private fun omenApplies(o: Omen) = when (o) {
+        Omen.NIEBLA, Omen.LUNA_CLARA -> roleActive(Role.VIDENTE)
+        Omen.SANGRE -> roleActive(Role.DOCTOR)
+        else -> true
+    }
+
+    private fun chooseOmen() {
+        if (!options.events || night < 2) return
+        if (rng.nextDouble() >= Rules.OMEN_CHANCE) return
+        val last = log.lastOrNull { it is Event.OmenNight }?.let { (it as Event.OmenNight).omen }
+        val ok = Omen.entries.filter { it != last && omenApplies(it) }
+        if (ok.isEmpty()) return
+        log.add(Event.OmenNight(night, ok[rng.nextInt(ok.size)]))
     }
 
     /** ¿Esta noche hay testigo? (según la frecuencia escogida). */
@@ -302,7 +366,7 @@ class Match(
         log.add(Event.CorruptionUsed)
     }
 
-    val isQuietNight get() = options.quietFirstNight && night == 1
+    val isQuietNight get() = (options.quietFirstNight && night == 1) || omen == Omen.LUNA_NUEVA
 
     /** Orden de turnos: los vivos en círculo, empezando cada noche por alguien distinto. */
     fun nightOrder(): List<Int> {
@@ -313,10 +377,10 @@ class Match(
     }
 
     fun actionFor(p: Int): Action = when {
-        roles[p] == Role.VIDENTE -> Action.INVESTIGAR
+        roles[p] == Role.VIDENTE && omen != Omen.NIEBLA -> Action.INVESTIGAR
         isQuietNight -> Action.SOSPECHAR
         roles[p] == Role.LOBO -> Action.ATACAR
-        roles[p] == Role.DOCTOR -> Action.PROTEGER
+        roles[p] == Role.DOCTOR && omen != Omen.SANGRE -> Action.PROTEGER
         else -> Action.SOSPECHAR
     }
 
@@ -331,8 +395,9 @@ class Match(
         fun call(r: Role): Boolean = holder(r).let { it >= 0 && (alive[it] || !options.revealOnDeath) }
         val out = mutableListOf(NarratorStep(Call.INTRO, -1))
         out.add(NarratorStep(Call.LOBOS, packActor()))
-        if (call(Role.DOCTOR) && !isQuietNight) out.add(NarratorStep(Call.DOCTOR, actorOf(Role.DOCTOR)))
-        if (call(Role.VIDENTE)) out.add(NarratorStep(Call.VIDENTE, actorOf(Role.VIDENTE)))
+        // Con niebla o luna de sangre (anunciadas a todos) esos roles no se llaman
+        if (call(Role.DOCTOR) && !isQuietNight && omen != Omen.SANGRE) out.add(NarratorStep(Call.DOCTOR, actorOf(Role.DOCTOR)))
+        if (call(Role.VIDENTE) && omen != Omen.NIEBLA) out.add(NarratorStep(Call.VIDENTE, actorOf(Role.VIDENTE)))
         if (call(Role.TESTIGO) && isWitnessNight) out.add(NarratorStep(Call.TESTIGO, if (witness >= 0) witness else -1))
         out.add(NarratorStep(Call.AMANECER, -1))
         return out
@@ -376,7 +441,7 @@ class Match(
             Action.INVESTIGAR -> {
                 // El Saboteador engaña a la Vidente: sale como un aldeano cualquiera
                 val shown = if (roles[target] == Role.SABOTEADOR) Role.ALDEANO else roles[target]
-                val r = SeerResult(target, isWolf(target), shown)
+                val r = SeerResult(target, isWolf(target), shown, exact = omen == Omen.LUNA_CLARA)
                 log.add(Event.Seen(p, target, r.isWolf))
                 r
             }
@@ -412,6 +477,10 @@ class Match(
         }
         val scene = if (options.story) buildScene(target, saved, deaths) else emptyList()
         log.add(Event.Day(night))
+        if (omen == Omen.PALOMA) {
+            val pure = aliveList().filter { roles[it].team == Team.PUEBLO && roles[it] != Role.BUFON }
+            if (pure.isNotEmpty()) log.add(Event.Dove(pure[rng.nextInt(pure.size)]))
+        }
         checkWinner()
         return DawnResult(deaths, saved, scene)
     }
