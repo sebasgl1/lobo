@@ -193,18 +193,29 @@ class FlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             startAndReveal(8)
             assertTrue("no apareció la preparación del narrador", has("Empezar la noche"))
-            var steps = 0
+            // En la prueba el narrador habla milisegundos y las animaciones del cielo adelantan el reloj:
+            // se avanza cuadro por cuadro para alcanzar a ver lo que dice
             var sawCaption = false
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithText("Empezar la noche").performClick()
+            repeat(120) {
+                if (!sawCaption) {
+                    rule.mainClock.advanceTimeByFrame()
+                    sawCaption = rule.onAllNodes(tagStarts("narrator-caption") and hasText("cierren los ojos", substring = true))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            rule.mainClock.autoAdvance = true
+            assertTrue("el narrador no habló", sawCaption)
+            var steps = 0
             var sawWolves = false
             var sawWitness = false
             while (!has("Otra partida")) {
-                if (rule.onAllNodes(tagStarts("narrator-caption")).fetchSemanticsNodes().isNotEmpty()) sawCaption = true
                 if (has("Lobos")) sawWolves = true
                 if (has("Testigo")) sawWitness = true
                 if (!step()) throw AssertionError("pantalla desconocida: " + dump())
                 if (++steps >= 4000) throw AssertionError("la partida no termina: " + dump())
             }
-            assertTrue("el narrador no habló", sawCaption)
             assertTrue("no llamó a los lobos", sawWolves)
             assertTrue("no llamó al testigo", sawWitness || hasPart("Testigo"))
             rule.onNodeWithText("Así fue la partida", substring = true, ignoreCase = true).assertExists()
