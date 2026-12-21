@@ -40,17 +40,30 @@ for r in prev:
     patches.append({"from": r["tag_name"], "fromSha256": hashlib.sha256(old).hexdigest(),
                     "url": f"{base}/{fname}", "size": len(p), "sha256": hashlib.sha256(p).hexdigest()})
 
-# Novedades: los commits desde la versión anterior
-notes = ""
-if prev:
+# Novedades: la sección de esta versión en NOVEDADES.md, escrita para quien juega. Si falta, los commits
+# desde la versión anterior, sin marcas de CI ni cambios internos.
+def notas_escritas():
+    try:
+        text = open("NOVEDADES.md", encoding="utf-8").read()
+    except FileNotFoundError:
+        return ""
+    sec = re.search(rf"^## v?{re.escape(name)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    lines = [l.strip()[2:].strip() for l in sec.group(1).splitlines() if l.strip().startswith("- ")] if sec else []
+    return "\n".join("• " + l for l in lines)
+
+def notas_de_commits():
+    if not prev:
+        return ""
     try:
         log = subprocess.run(["git", "log", "--pretty=%s", f"{prev[0]['tag_name']}..HEAD"],
                              check=True, capture_output=True, text=True).stdout
-        lines = [re.sub(r"^\[skip ci\]\s*", "", l).strip() for l in log.splitlines()]
-        lines = [l for l in lines if l and not l.lower().startswith(("pruebas:", "merge"))]
-        notes = "\n".join("• " + l for l in lines[:12])
     except subprocess.CalledProcessError:
-        pass
+        return ""
+    internos = ("pruebas:", "merge", "reintentar", "capturas:", "workflow", "simulador:", "ci:")
+    lines = [re.sub(r"\s*\[skip ci\]\s*", " ", l).strip() for l in log.splitlines()]
+    return "\n".join("• " + l for l in [l for l in lines if l and not l.lower().startswith(internos)][:12])
+
+notes = notas_escritas() or notas_de_commits()
 
 info = {"versionCode": code, "versionName": name, "notes": notes,
         "apk": {"url": f"{base}/lobo.apk", "size": len(new), "sha256": hashlib.sha256(new).hexdigest()},

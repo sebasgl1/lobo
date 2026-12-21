@@ -106,6 +106,19 @@ class StoryTest {
         m.witnessPair?.let { (x, y) -> assertEquals(1, listOf(x, y).count { m.isWolf(it) }) }
     }
 
+    @Test fun noSeCompraUnTestigoQueNoPuedeExistir() {
+        assertTrue(match(1, Options(story = true, corruption = true)).canCorrupt)
+        assertFalse("sin testigos", match(1, Options(story = true, corruption = true, witnessEvery = 0)).canCorrupt)
+        // Con narrador hace falta el rol de Testigo
+        assertFalse(match(1, Options(story = true, corruption = true, narrator = true)).canCorrupt)
+        // Muertos los tres aldeanos ya no habrá testigo; si los roles quedan en secreto, no se les cuenta a los lobos
+        for (reveal in listOf(true, false)) {
+            val m = match(1, Options(story = true, corruption = true, revealOnDeath = reveal))
+            listOf(4, 5, 6).forEach { m.alive[it] = false }
+            assertEquals(!reveal, m.canCorrupt)
+        }
+    }
+
     @Test fun nocheTranquilaTambienTieneEscena() {
         val m = match(4, Options(story = true, quietFirstNight = true))
         val d = m.playNight(victim = 4, frameTarget = 5)

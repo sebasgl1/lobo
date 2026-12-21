@@ -2,7 +2,7 @@
 
 El juego de Lobo (Mafia / Werewolf) en español, offline y en un solo celular. La app es la narradora: nadie se queda sin jugar.
 
-- Se juega pasando el celular: de noche **todos** tocan un nombre y cada turno dura lo mismo, así nadie se delata
+- Se juega pasando el celular: de noche **todos** tocan un nombre (dos en Modo Historia) y cada turno dura lo mismo, así nadie se delata
 - Roles: Lobos, Aldeanos, Vidente, Doctor y Cazador, con reparto recomendado según jugadores
 - Los lobos se coordinan por turnos: cada uno ve lo que propuso su compañero
 - Votación con desempate, cazador que se lleva a alguien, revelar o no el rol al morir, primera noche tranquila
@@ -16,7 +16,7 @@ El juego de Lobo (Mafia / Werewolf) en español, offline y en un solo celular. L
 - Ilustración propia para cada rol, cielo animado (estrellas, luna, amanecer) y final con confeti
 - Ronda de acusación (señalar 3-2-1 + defensas de 30 s) y registro opcional de votos
 - Sonidos de ambientación con botón para silenciar: fondos de 2,5 minutos en estéreo (hoguera, noche, mercado) que cambian con fundido y empiezan en un punto al azar, más sonidos sueltos al azar encima (búho, ranas, ramas, ráfagas, aullidos lejanos, chasquidos, herrero, perros, carreta, pájaros) para que nunca suene igual. Efectos con varias versiones (aullido, manada, campanas, flecha, "¡Está vivo!", pájaros). Todo se genera con `tools/sonidos.py` (síntesis con numpy/scipy + ffmpeg) y se puede reemplazar por grabaciones reales con el mismo nombre
-- La partida se guarda si Android cierra la app
+- La partida se guarda en cada paso: si la app se cierra, al volver nadie puede escoger dos veces
 
 Las reglas están en `Rules.kt` con pruebas (incluidas 10.000 partidas simuladas). Cada compilación corre pruebas de pantalla en un emulador y publica el APK en Releases.
 
@@ -27,4 +27,5 @@ Si hay un parche para la versión instalada, descarga solo lo que cambió (`lobo
 LOBODIFF1 = bsdiff + zlib, ver `tools/delta.py`), reconstruye el APK nuevo, verifica su huella SHA-256 y
 abre el instalador de Android. Si no hay parche o algo falla, descarga la app completa.
 Cada compilación publica parches desde las 3 versiones anteriores (`.github/scripts/make_update.py`).
+Las novedades que se muestran salen de la sección de esa versión en `NOVEDADES.md`; si falta, se usan los commits.
 La app solo usa internet al tocar ese botón.

@@ -49,6 +49,15 @@ class ScoringTest {
         assertTrue(Scoring.score(m)[0].parts.any { it.label.startsWith("🎭") })
     }
 
+    /** Mirar varias noches al mismo lobo da un solo punto: descubrirlo cuenta una vez. */
+    @Test fun laVidenteCobraCadaLoboUnaSolaVez() {
+        val names = listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo")
+        val roles = listOf(Role.LOBO, Role.LOBO, Role.VIDENTE) + List(5) { Role.ALDEANO }
+        val m = Match(names, roles, Options(), Random(1))
+        listOf(0, 0, 1).forEach { t -> m.startNight(); m.act(2, t); m.resolveDawn(); m.vote(null) }
+        assertEquals(2, Scoring.score(m)[2].total)
+    }
+
     /** En miles de partidas al azar nadie tiene puntos negativos y los ganadores siempre suman. */
     @Test fun milesDePartidasConPuntos() {
         val rng = Random(5)

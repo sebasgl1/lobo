@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Rule
@@ -55,11 +57,11 @@ class Capturas {
         File(dir, "$name.png").outputStream().use { img.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun game(): Game {
-        val g = Game(ApplicationProvider.getApplicationContext())
+    private fun game(options: Options = Options(events = true)): Game {
+        val g = Game(ApplicationProvider.getApplicationContext<android.content.Context>())
         val names = listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo")
         val roles = listOf(Role.LOBO, Role.LOBO, Role.VIDENTE, Role.DOCTOR, Role.CAZADOR, Role.ALDEANO, Role.ALDEANO, Role.BUFON)
-        g.match = Match(names, roles, Options(events = true), Random(1))
+        g.match = Match(names, roles, options, Random(1))
         return g
     }
 
@@ -132,8 +134,8 @@ class Capturas {
     }
 
     /** Pantalla de la noche (pasando el celular) del jugador [p], con un nombre ya tocado. */
-    private fun night(p: Int, name: String, confirm: Boolean = false) {
-        val g = game(); val m = g.match!!
+    private fun night(p: Int, name: String, confirm: Boolean = false, story: Boolean = false) {
+        val g = game(Options(story = story)); val m = g.match!!
         m.startNight(); g.order = m.nightOrder()
         show(g, Screen.NightAct(g.order.indexOf(p)))
         rule.mainClock.advanceTimeBy(500)
@@ -188,6 +190,10 @@ class Capturas {
     @Test fun nocheAldeano() = night(5, "11b_noche_aldeano")
     @Test fun vidente() = night(2, "11c_vidente", confirm = true)
 
+    @Test fun anotado() = night(5, "11d_anotado", confirm = true)
+    @Test fun historiaLobo() = night(0, "11e_historia_lobo", story = true)
+    @Test fun historiaAldeano() = night(5, "11f_historia_aldeano", story = true)
+
     @Test fun cazador() {
         val g = game(); val m = g.match!!
         m.startNight(); m.act(0, 4); m.act(1, 4); m.resolveDawn()
@@ -197,4 +203,26 @@ class Capturas {
     @Test fun eliminado() { show(afterFirstNight(), Screen.Eliminated(7, Cause.VOTO)); save("13_eliminado_bufon") }
     @Test fun desempate() { show(afterFirstNight(), Screen.TieVote(listOf(6, 7))); save("14_desempate") }
     @Test fun votacionFinal() { show(afterFirstNight(), Screen.FinalVote(listOf(6, 7))); save("15_votacion_final") }
+    @Test fun acusadoUnico() { show(afterFirstNight(), Screen.FinalVote(listOf(6))); save("15b_acusado_unico") }
+
+    @Test fun nombreRepetido() {
+        val g = game(); g.match = null
+        listOf("Ana", "Beto", "Caro").forEach { g.addName(it) }
+        show(g, Screen.Setup)
+        rule.onNode(hasSetTextAction()).performTextInput("ana"); save("9e_nombre_repetido")
+    }
+
+    /** Turno del narrador para [call], con lo que haya pasado antes en [before]. */
+    private fun narratorTurn(call: Call, name: String, before: Game.(Match) -> Unit = {}) {
+        ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("lobo", 0).edit().putBoolean("fastNarrator", true).commit()
+        val g = game(Options(narrator = true)); val m = g.match!!
+        g.beginNight()
+        g.before(m)
+        show(g, Screen.NarratorNight(g.steps.indexOfFirst { it.call == call })); save(name)
+    }
+
+    @Test fun narradorVidente() = narratorTurn(Call.VIDENTE, "17a_narrador_vidente")
+    @Test fun narradorVidenteInocente() = narratorTurn(Call.VIDENTE, "17b_narrador_no_es_lobo") { narratorAct(2, 5) }
+    @Test fun narradorLobosGuardado() = narratorTurn(Call.LOBOS, "17c_narrador_ya_escogieron") { narratorWolves(5, -1, false) }
 }

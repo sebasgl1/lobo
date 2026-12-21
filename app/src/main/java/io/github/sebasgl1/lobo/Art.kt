@@ -20,8 +20,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -115,6 +118,21 @@ fun skyFor(s: Screen, winner: Team?): Sky = when (s) {
     else -> Sky.NIGHT
 }
 
+/** Pantallas con la esquina de arriba a la derecha libre: ahí el sol o la luna no tapan textos. */
+fun skyCornerFree(s: Screen) = when (s) {
+    Screen.Home, is Screen.NightPass, is Screen.NarratorNight, is Screen.Dawn, is Screen.Defense, is Screen.Eliminated, Screen.End -> true
+    else -> false
+}
+
+/** Avisos de la pantalla al cielo: si hay texto donde van el sol o la luna, se esconden. */
+class SkyCover {
+    var scrolled by mutableStateOf(false)
+    var content by mutableStateOf(false)
+    val covered get() = scrolled || content
+}
+
+val LocalSkyCover = compositionLocalOf { SkyCover() }
+
 private class Star(val x: Float, val y: Float, val r: Float, val phase: Float, val speed: Float)
 
 /**
@@ -122,7 +140,9 @@ private class Star(val x: Float, val y: Float, val r: Float, val phase: Float, v
  * de día, un amanecer cálido. Al final, luna roja si ganan los lobos o sol si gana el pueblo.
  */
 @Composable
-fun SkyBackground(sky: Sky, modifier: Modifier = Modifier) {
+fun SkyBackground(sky: Sky, modifier: Modifier = Modifier, clear: Boolean = true) {
+    // Sol y luna: completos si no hay texto encima; si no, solo queda un resplandor suave
+    val disc by animateFloatAsState(if (clear) 1f else 0f, tween(500), label = "disc")
     val day by animateFloatAsState(if (sky == Sky.DAY || sky == Sky.TOWN) 1f else 0f, tween(1800), label = "day")
     val blood by animateFloatAsState(if (sky == Sky.WOLVES) 1f else 0f, tween(1800), label = "blood")
     val t by rememberInfiniteTransition(label = "sky").animateFloat(
@@ -170,11 +190,11 @@ fun SkyBackground(sky: Sky, modifier: Modifier = Modifier) {
             val mc = Offset(w * 0.78f, h * 0.11f)
             val mr = w * 0.085f
             val moonColor = lerp(Moon, Color(0xFFFF6B5A), blood)
-            drawCircle(Brush.radialGradient(listOf(moonColor.copy(alpha = 0.25f * moonA), Color.Transparent), mc, mr * 3.2f), mr * 3.2f, mc)
-            drawCircle(moonColor.copy(alpha = 0.9f * moonA), mr, mc)
+            drawCircle(Brush.radialGradient(listOf(moonColor.copy(alpha = (0.1f + 0.15f * disc) * moonA), Color.Transparent), mc, mr * 3.2f), mr * 3.2f, mc)
+            drawCircle(moonColor.copy(alpha = 0.9f * moonA * disc), mr, mc)
             // Cráteres
-            drawCircle(Color.Black.copy(alpha = 0.07f * moonA), mr * 0.22f, Offset(mc.x - mr * 0.3f, mc.y - mr * 0.2f))
-            drawCircle(Color.Black.copy(alpha = 0.06f * moonA), mr * 0.14f, Offset(mc.x + mr * 0.35f, mc.y + mr * 0.3f))
+            drawCircle(Color.Black.copy(alpha = 0.07f * moonA * disc), mr * 0.22f, Offset(mc.x - mr * 0.3f, mc.y - mr * 0.2f))
+            drawCircle(Color.Black.copy(alpha = 0.06f * moonA * disc), mr * 0.14f, Offset(mc.x + mr * 0.35f, mc.y + mr * 0.3f))
         }
         // Sol (cuando gana el pueblo y de día, bajo y suave)
         if (day > 0.01f) {
@@ -183,11 +203,11 @@ fun SkyBackground(sky: Sky, modifier: Modifier = Modifier) {
             rotate(sec * 6f, sc) {
                 for (i in 0 until 12) {
                     val a = (i / 12f) * 2f * PI.toFloat()
-                    drawLine(Gold.copy(alpha = 0.35f * day), Offset(sc.x + cos(a) * sr * 1.3f, sc.y + sin(a) * sr * 1.3f),
+                    drawLine(Gold.copy(alpha = 0.35f * day * disc), Offset(sc.x + cos(a) * sr * 1.3f, sc.y + sin(a) * sr * 1.3f),
                         Offset(sc.x + cos(a) * sr * 1.75f, sc.y + sin(a) * sr * 1.75f), strokeWidth = 2.5f * density / 1.5f, cap = StrokeCap.Round)
                 }
             }
-            drawCircle(Gold.copy(alpha = 0.85f * day), sr, sc)
+            drawCircle(Gold.copy(alpha = 0.85f * day * disc), sr, sc)
         }
         // Colinas y pinos del pueblo, abajo
         val hill = Path().apply {

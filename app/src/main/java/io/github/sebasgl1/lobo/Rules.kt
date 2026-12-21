@@ -45,7 +45,7 @@ data class Options(
     val sceneSize: Int = 3,
     /** Testigo difícil: la mitad de las veces, el inocente que vio también aparece en la escena (así cruzar pistas no delata al lobo). */
     val witnessInScene: Boolean = false,
-    /** Los lobos pueden comprar al testigo de la noche siguiente, una vez por partida. */
+    /** Los lobos pueden comprar al próximo testigo, una vez por partida. */
     val corruption: Boolean = false,
     /** Modo narrador: el celular queda en la mesa y la voz llama a cada rol con los ojos cerrados. */
     val narrator: Boolean = false,
@@ -356,9 +356,19 @@ class Match(
         log.add(Event.FrameVote(p, target))
     }
 
-    val canCorrupt get() = options.story && options.corruption && !corruptionUsed
+    /**
+     * ¿Todavía puede haber un testigo? Si los roles muertos quedan en secreto se responde que sí aunque
+     * ya no quede ninguno vivo, para no contárselo a los lobos.
+     */
+    private fun witnessPossible(): Boolean {
+        if (!options.story || options.witnessEvery <= 0) return false
+        val r = if (options.narrator) Role.TESTIGO else Role.ALDEANO
+        return names.indices.any { roles[it] == r && (alive[it] || !options.revealOnDeath) }
+    }
 
-    /** Los lobos compran al testigo de la noche siguiente (una vez por partida). */
+    val canCorrupt get() = options.corruption && !corruptionUsed && witnessPossible()
+
+    /** Los lobos compran al próximo testigo (una vez por partida). */
     fun requestCorruption(p: Int) {
         require(isWolf(p) && canCorrupt) { "No se puede comprar al testigo" }
         corruptionUsed = true
@@ -424,6 +434,30 @@ class Match(
 
     fun hasActed(p: Int) = p in acted
 
+    /** Lo que pasó esta noche, desde que cayó. */
+    private fun tonight(): List<Event> = log.subList(log.indexOfLast { it is Event.Night }.coerceAtLeast(0), log.size)
+
+    /** A quién escogió [p] esta noche, o -1 si todavía no ha jugado (sirve al volver a una partida guardada). */
+    fun chosenTonight(p: Int): Int {
+        for (e in tonight()) when (e) {
+            is Event.Propose -> if (e.wolf == p) return e.target
+            is Event.Protect -> if (e.doctor == p) return e.target
+            is Event.Seen -> if (e.seer == p) return e.target
+            is Event.Suspect -> if (e.player == p) return e.target
+            else -> {}
+        }
+        return -1
+    }
+
+    /** Lo que ya descubrió la Vidente esta noche: al volver a la partida ve lo mismo, sin poder mirar a otra persona. */
+    fun seenTonight(p: Int): SeerResult? =
+        tonight().firstNotNullOfOrNull { (it as? Event.Seen)?.takeIf { e -> e.seer == p } }?.let { seerResult(it.target) }
+
+    /** El Saboteador engaña a la Vidente: sale como un aldeano cualquiera. */
+    private fun seerResult(target: Int) = SeerResult(
+        target, isWolf(target), if (roles[target] == Role.SABOTEADOR) Role.ALDEANO else roles[target], exact = omen == Omen.LUNA_CLARA,
+    )
+
     /** Registra la acción de un jugador. Para la Vidente devuelve lo que descubrió. */
     fun act(p: Int, target: Int): SeerResult? {
         require(alive[p]) { "Un jugador muerto no puede actuar" }
@@ -439,9 +473,7 @@ class Match(
                 null
             }
             Action.INVESTIGAR -> {
-                // El Saboteador engaña a la Vidente: sale como un aldeano cualquiera
-                val shown = if (roles[target] == Role.SABOTEADOR) Role.ALDEANO else roles[target]
-                val r = SeerResult(target, isWolf(target), shown, exact = omen == Omen.LUNA_CLARA)
+                val r = seerResult(target)
                 log.add(Event.Seen(p, target, r.isWolf))
                 r
             }
@@ -638,8 +670,9 @@ object Scoring {
         val votedOut = mutableSetOf<Int>()
         val witnessSaw = mutableListOf<Pair<Int, Int>>()   // testigo → lobo que vio
         val wolves = m.names.indices.filter { evil(it) }
+        val found = mutableSetOf<Int>()   // cada lobo descubierto cuenta una sola vez
         for (e in m.log) when (e) {
-            is Event.Seen -> if (e.isWolf) add(e.seer, "🔮 Descubrió a un lobo", SEER_WOLF)
+            is Event.Seen -> if (e.isWolf && found.add(e.target)) add(e.seer, "🔮 Descubrió a un lobo", SEER_WOLF)
             is Event.Saved -> add(m.holder(Role.DOCTOR), "🩺 Salvó a alguien", DOCTOR_SAVE)
             is Event.Witness -> if (!e.corrupted) listOf(e.a, e.b).firstOrNull { m.isWolf(it) }?.let { witnessSaw.add(e.witness to it) }
             is Event.Died -> {

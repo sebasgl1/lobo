@@ -1,6 +1,7 @@
 package io.github.sebasgl1.lobo
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -48,8 +49,9 @@ data class PlayerStats(val played: Int, val wins: Int, val wolfGames: Int, val w
 /** Una fila del marcador de la sesión. */
 data class SessionRow(val name: String, val points: Int, val wins: Int, val games: Int)
 
-class Game(context: Context) {
-    private val prefs = context.getSharedPreferences("lobo", Context.MODE_PRIVATE)
+class Game(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("lobo", Context.MODE_PRIVATE))
+
     private val rng = SecureRandom()
 
     // Configuración (se guarda entre sesiones)
@@ -153,13 +155,25 @@ class Game(context: Context) {
 
     fun addName(raw: String): Boolean {
         val n = raw.trim().replace("\n", " ")
-        if (n.isEmpty() || names.any { it.equals(n, ignoreCase = true) }) return false
-        names.add(n)
-        applyRecommended()
+        if (n.isEmpty() || nameTaken(n)) return false
+        changeNames { names.add(n) }
         return true
     }
 
-    fun removeName(n: String) { names.remove(n); applyRecommended() }
+    /** ¿Ya hay alguien con ese nombre? (sin importar mayúsculas) */
+    fun nameTaken(raw: String): Boolean = raw.trim().let { n -> n.isNotEmpty() && names.any { it.equals(n, ignoreCase = true) } }
+
+    fun removeName(n: String) = changeNames { names.remove(n) }
+
+    /**
+     * Cambia la lista de jugadores. Si el reparto era el recomendado, se ajusta al nuevo número; si el grupo
+     * armó el suyo, se respeta, salvo que ya no sirva para los que quedan.
+     */
+    private fun changeNames(change: () -> Unit) {
+        val wasRec = isRecommended
+        change()
+        if (wasRec || (names.size >= Rules.MIN_PLAYERS && setupError() != null)) applyRecommended() else saveConfig()
+    }
 
     fun moveName(from: Int, to: Int) {
         if (to !in names.indices) return
@@ -234,7 +248,14 @@ class Game(context: Context) {
         if (!m.isQuietNight && target >= 0 && !m.hasActed(w)) m.act(w, target)
         if (frame >= 0 && frame in m.frameTargets(w)) m.frame(w, frame)
         if (corrupt && m.canCorrupt) m.requestCorruption(w)
-        version++
+        keep()
+    }
+
+    /** ¿Los lobos ya escogieron esta noche? (al volver a una partida guardada no escogen otra vez). */
+    fun wolvesDone(): Boolean {
+        val m = match ?: return false
+        val w = m.packActor()
+        return w >= 0 && (m.hasActed(w) || w in m.nightFrames())
     }
 
     /** Doctor o Vidente con narrador. */
@@ -242,7 +263,7 @@ class Game(context: Context) {
         val m = match ?: return null
         if (m.hasActed(actor)) return null
         val r = m.act(actor, target)
-        version++
+        keep()
         return r
     }
 
@@ -428,9 +449,12 @@ class Game(context: Context) {
         val r = m.act(p, target)
         if (frame >= 0) m.frame(p, frame)
         if (corrupt && m.canCorrupt) m.requestCorruption(p)
-        version++
+        keep()
         return r
     }
+
+    /** Segundos mínimos de cada turno. En Historia se escogen dos nombres, así que hay la mitad más de tiempo. */
+    fun turnTime(inStory: Boolean = match?.options?.story == true): Int = if (inStory) (turnSeconds * 3 + 1) / 2 else turnSeconds
 
     fun endTurn(turn: Int) {
         val m = match ?: return
@@ -473,7 +497,7 @@ class Game(context: Context) {
     fun startAccusation() = go(Screen.Accuse)
 
     fun accused(candidates: List<Int>) {
-        if (candidates.size == 1) go(Screen.FinalVote(candidates)) else go(Screen.Defense(0, candidates))
+        go(Screen.Defense(0, candidates))
     }
 
     fun nextDefense(s: Screen.Defense) {
@@ -503,6 +527,14 @@ class Game(context: Context) {
         version++
         if (s is Screen.Reveal && s.index == 0) prefs.edit().putBoolean("recorded", false).apply()
         checkpoint = snapshot()
+        saveState()
+    }
+
+    /** Algo cambió sin cambiar de pantalla: se guarda ya, por si el celular se apaga o alguien cierra la app. */
+    private fun keep() {
+        version++
+        checkpoint = snapshot()
+        saveState()
     }
 
     // ---------- Textos ----------
@@ -625,7 +657,7 @@ class Game(context: Context) {
                 is Event.Win -> "🏆 Ganan ${e.team.label.lowercase()}"
                 is Event.Scene -> if (e.suspects.isEmpty()) null else "🔎 Escena: " + e.suspects.joinToString(", ") { n(it) }
                 is Event.Witness -> "🕯️ ${n(e.witness)} fue testigo: vio a ${n(e.a)} y ${n(e.b)}" + if (e.corrupted) " (comprado por los lobos)" else ""
-                is Event.CorruptionUsed -> "💰 Los lobos compraron al testigo de la noche siguiente"
+                is Event.CorruptionUsed -> "💰 Los lobos compraron al próximo testigo"
                 is Event.FrameVote -> if (m.options.narrator) "🎭 Los lobos incriminaron a ${n(e.target)}" else "🎭 ${n(e.wolf)} quiso incriminar a ${n(e.target)}"
                 is Event.VoteCast -> null
                 is Event.OmenNight -> "${e.omen.emoji} ${e.omen.title}"
@@ -719,8 +751,8 @@ class Game(context: Context) {
     // ---------- Guardado de la partida ----------
 
     /**
-     * Foto de la partida en un punto seguro. Durante la noche se usa la foto del inicio de la noche:
-     * si Android cierra la app a mitad de la ronda, la noche se vuelve a jugar desde el primer turno.
+     * Foto de la partida, que se guarda en cada paso. De noche incluye lo que ya escogió cada uno: al volver,
+     * nadie repite su turno ni puede cambiar su elección.
      */
     private fun snapshot(): String? {
         val m = match ?: return null
@@ -743,28 +775,11 @@ class Game(context: Context) {
         o.put("log", JSONArray().also { a -> m.log.forEach { a.put(eventJson(it)) } })
         when (s) {
             is Screen.Reveal -> o.put("screen", "reveal")
-            is Screen.NightPass -> {
-                o.put("screen", "night").put("turn", s.turn).put("protect", m.nightProtect())
-                val pr = JSONObject()
-                m.nightProposals().forEach { (k, v) -> pr.put(k.toString(), v) }
-                o.put("proposals", pr)
-                val fr = JSONObject()
-                m.nightFrames().forEach { (k, v) -> fr.put(k.toString(), v) }
-                o.put("frames", fr)
-                o.put("acted", JSONArray().also { a -> m.nightActed().forEach { a.put(it) } })
-            }
-            is Screen.NightAct -> return checkpoint
+            is Screen.NightPass -> nightJson(o.put("screen", "night").put("turn", s.turn), m)
+            // Al volver se pide otra vez "Soy …", para que nadie más vea el turno
+            is Screen.NightAct -> nightJson(o.put("screen", "night").put("turn", s.turn), m)
             is Screen.NarratorReady -> o.put("screen", "nready")
-            is Screen.NarratorNight -> {
-                o.put("screen", "nnight").put("turn", s.step).put("protect", m.nightProtect())
-                val pr = JSONObject()
-                m.nightProposals().forEach { (k, v) -> pr.put(k.toString(), v) }
-                o.put("proposals", pr)
-                val fr = JSONObject()
-                m.nightFrames().forEach { (k, v) -> fr.put(k.toString(), v) }
-                o.put("frames", fr)
-                o.put("acted", JSONArray().also { a -> m.nightActed().forEach { a.put(it) } })
-            }
+            is Screen.NarratorNight -> nightJson(o.put("screen", "nnight").put("turn", s.step), m)
             is Screen.Dawn -> o.put("screen", "dawn").put("deaths", JSONArray().also { a -> s.deaths.forEach { a.put(it) } }).put("saved", s.saved)
             is Screen.Hunter -> o.put("screen", "hunter")
             is Screen.Day, is Screen.Vote, is Screen.TieSelect, is Screen.TieVote,
@@ -775,6 +790,13 @@ class Game(context: Context) {
             else -> return null
         }
         return o.toString()
+    }
+
+    /** Lo que ya escogió cada uno esta noche. */
+    private fun nightJson(o: JSONObject, m: Match) {
+        fun map(x: Map<Int, Int>) = JSONObject().also { j -> x.forEach { (k, v) -> j.put(k.toString(), v) } }
+        o.put("protect", m.nightProtect()).put("proposals", map(m.nightProposals())).put("frames", map(m.nightFrames()))
+        o.put("acted", JSONArray().also { a -> m.nightActed().forEach { a.put(it) } })
     }
 
     fun saveState() {
