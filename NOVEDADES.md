@@ -3,6 +3,10 @@
 Lo que ve la gente en la app al buscar una actualización. Cada versión lleva su sección, escrita para quien juega
 (sin nada técnico). `make_update.py` lee la sección de la versión que se publica.
 
+## 0.7.2
+
+- Logo nuevo: un lobo aullando a la luna llena
+
 ## 0.7.1
 
 - La noche delata menos: el rol, la manada y la respuesta de la Vidente se ven iguales desde lejos
