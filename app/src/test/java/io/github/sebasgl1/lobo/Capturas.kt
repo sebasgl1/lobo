@@ -157,6 +157,7 @@ class Capturas {
         val g = game(); g.match = null
         listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo").forEach { g.addName(it) }
         show(g, Screen.Setup); save("9a_config")
+        rule.mainClock.autoAdvance = true   // con el reloj detenido, buscar un nodo desplazándose no termina nunca
         rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("bufon")); save("9b_config_roles")
         runCatching {   // la versión anterior no tiene "Más opciones"
             rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("more-options"))
@@ -169,6 +170,7 @@ class Capturas {
         val g = game(); g.match = null; g.bigText = true
         listOf("Ana", "Beto", "Caro", "Dani", "Eli", "Fer", "Gabi", "Hugo").forEach { g.addName(it) }
         show(g, Screen.Setup)
+        rule.mainClock.autoAdvance = true
         runCatching {
             rule.onNodeWithTag("setup-list").performScrollToNode(hasTestTag("more-options"))
             rule.onNodeWithTag("more-options").performClick()
