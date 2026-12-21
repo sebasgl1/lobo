@@ -46,6 +46,9 @@ enum class Stage { AFTER_DAWN, AFTER_VOTE }
 
 data class PlayerStats(val played: Int, val wins: Int, val wolfGames: Int, val wolfWins: Int)
 
+/** Un grupo de jugadores guardado, en el orden en que se sientan. */
+data class NameGroup(val name: String, val players: List<String>)
+
 /** Una fila del marcador de la sesión. */
 data class SessionRow(val name: String, val points: Int, val wins: Int, val games: Int)
 
@@ -104,6 +107,10 @@ class Game(private val prefs: SharedPreferences) {
     /** Cuánto se demoraron los turnos reales, para que los simulados duren parecido. */
     private val realDurations = mutableListOf<Long>()
     private var checkpoint: String? = null
+    /** Grupos guardados, en orden de creación. */
+    val groups = mutableStateListOf<NameGroup>()
+    /** Nombres que ya han jugado, del más reciente al más viejo. */
+    val known = mutableStateListOf<String>()
 
     init {
         // Balance del Modo Historia (v0.4): el testigo pasa a ser noche por medio por defecto
@@ -122,6 +129,7 @@ class Game(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean("balance3", true).apply()
         }
         restoreState()
+        loadGroups()
     }
 
     private fun baseSetup() = RoleSetup(lobos, vidente, doctor, cazador, saboteador = story && saboteador, bufon = bufon)
@@ -177,7 +185,74 @@ class Game(private val prefs: SharedPreferences) {
 
     fun moveName(from: Int, to: Int) {
         if (to !in names.indices) return
+        val g = currentGroup()
         val n = names.removeAt(from); names.add(to, n); saveConfig()
+        // Si es un grupo guardado, recuerda el orden nuevo
+        if (g != null) { groups[groups.indexOf(g)] = g.copy(players = names.toList()); saveGroups() }
+    }
+
+    // ---------- Grupos y nombres guardados ----------
+
+    private fun List<String>.has(n: String) = any { it.equals(n, ignoreCase = true) }
+    private fun samePeople(a: List<String>, b: List<String>) = a.size == b.size && a.all { b.has(it) }
+
+    /** El grupo guardado que tiene justo a los jugadores de ahora, o null. */
+    fun currentGroup(): NameGroup? = groups.firstOrNull { samePeople(it.players, names) }
+
+    fun groupNamed(raw: String): NameGroup? = groups.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+
+    /** Guarda a los jugadores de ahora; si ya hay un grupo con ese nombre, lo reemplaza. */
+    fun saveGroup(raw: String): Boolean {
+        val n = raw.trim().replace("\n", " ")
+        if (n.isEmpty() || names.isEmpty()) return false
+        val i = groups.indexOfFirst { it.name.equals(n, ignoreCase = true) }
+        val g = NameGroup(n, names.toList())
+        if (i >= 0) groups[i] = g else groups.add(g)
+        saveGroups()
+        return true
+    }
+
+    fun loadGroup(g: NameGroup) = changeNames { names.clear(); names.addAll(g.players) }
+
+    fun deleteGroup(g: NameGroup) { groups.remove(g); saveGroups() }
+
+    fun forgetName(n: String) { known.remove(n); saveGroups() }
+
+    /** Nombres de ahora que se perderían al cargar [g], porque no están guardados en ninguna parte. */
+    fun unsavedNames(g: NameGroup): List<String> =
+        names.filter { n -> !g.players.has(n) && !known.has(n) && groups.none { it.players.has(n) } }
+
+    /** Nombres para agregar con un toque: los que ya jugaron o están en un grupo, menos los de la lista. */
+    fun suggestions(typed: String): List<String> {
+        val t = typed.trim()
+        return (known + groups.flatMap { it.players }).distinctBy { it.lowercase() }
+            .filter { !names.has(it) && it.startsWith(t, ignoreCase = true) }.take(20)
+    }
+
+    private fun rememberNames() {
+        val all = (names + known).distinctBy { it.lowercase() }.take(MAX_KNOWN)
+        known.clear(); known.addAll(all)
+        saveGroups()
+    }
+
+    private fun saveGroups() {
+        val a = JSONArray()
+        groups.forEach { g -> a.put(JSONObject().put("name", g.name).put("players", JSONArray(g.players))) }
+        prefs.edit().putString("groups", a.toString()).putString("known", known.joinToString("\n")).apply()
+    }
+
+    private fun loadGroups() {
+        runCatching {
+            val a = JSONArray(prefs.getString("groups", "[]") ?: "[]")
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                val p = o.getJSONArray("players")
+                groups.add(NameGroup(o.getString("name"), (0 until p.length()).map { p.getString(it) }))
+            }
+        }
+        // La primera vez, los nombres salen de las estadísticas que ya había
+        val saved = prefs.getString("known", null)
+        known.addAll(saved?.split("\n")?.filter { it.isNotBlank() } ?: loadStats().entries.sortedByDescending { it.value.played }.map { it.key }.take(MAX_KNOWN))
     }
 
     fun saveConfig() {
@@ -209,6 +284,7 @@ class Game(private val prefs: SharedPreferences) {
     fun start() {
         if (setupError() != null) return
         saveConfig()
+        rememberNames()
         val list = names.toList()
         val hist = loadHistory()
         val roles = Rules.assignRoles(list, setup(), hist, rng)
@@ -918,6 +994,8 @@ class Game(private val prefs: SharedPreferences) {
     }
 
     companion object {
+        /** Cuántos nombres sueltos se recuerdan. */
+        const val MAX_KNOWN = 40
         const val RESUME_MS = 6 * 60 * 60 * 1000L
     }
 }

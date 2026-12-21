@@ -146,4 +146,60 @@ class GameTest {
         g.turnSeconds = 1
         assertEquals(2, g.turnTime(true))
     }
+
+    @Test fun gruposSeGuardanSeCarganYSeBorran() {
+        val prefs = FakePrefs()
+        val g = Game(prefs)
+        eight.forEach { g.addName(it) }
+        assertNull(g.currentGroup())
+        assertFalse("sin nombre no se guarda", g.saveGroup("  "))
+        assertTrue(g.saveGroup(" Familia "))
+        assertEquals("Familia", g.currentGroup()?.name)
+        g.removeName("Hugo"); g.removeName("Gabi")
+        assertTrue(g.saveGroup("Trabajo"))
+
+        val back = Game(prefs)
+        assertEquals(listOf("Familia", "Trabajo"), back.groups.map { it.name })
+        back.loadGroup(back.groups[0])
+        assertEquals(eight, back.names.toList())
+        assertTrue("el reparto se ajusta al grupo", back.isRecommended)
+        assertEquals(eight, Game(prefs).names.toList())
+
+        // Cambiar el orden se recuerda en el grupo; el mismo nombre reemplaza
+        back.moveName(1, 0)
+        assertEquals("Beto", Game(prefs).groups[0].players.first())
+        back.removeName("Ana"); back.saveGroup("familia")
+        assertEquals(2, back.groups.size)
+        assertEquals(7, back.groups[0].players.size)
+        back.deleteGroup(back.groups[0])
+        assertEquals(listOf("Trabajo"), Game(prefs).groups.map { it.name })
+        assertEquals("borrar el grupo no toca la lista", 7, back.names.size)
+    }
+
+    @Test fun losQueYaJugaronSeSugieren() {
+        val prefs = FakePrefs()
+        val g = started(prefs)
+        assertTrue("ya están todos", g.suggestions("").isEmpty())
+        g.removeName("Ana"); g.removeName("Beto")
+        assertEquals(listOf("Ana", "Beto"), Game(prefs).suggestions(""))
+        assertEquals(listOf("Ana"), g.suggestions("an"))
+        g.forgetName("Ana")
+        assertEquals(listOf("Beto"), Game(prefs).suggestions(""))
+    }
+
+    @Test fun avisaSiAlCargarUnGrupoSePierdenNombres() {
+        val g = Game(FakePrefs())
+        g.addName("Ana"); g.addName("Beto"); g.saveGroup("Dos")
+        g.removeName("Ana"); g.addName("Zoe")
+        assertEquals(listOf("Zoe"), g.unsavedNames(g.groups[0]))
+        g.removeName("Zoe")
+        assertTrue(g.unsavedNames(g.groups[0]).isEmpty())
+    }
+
+    @Test fun laPrimeraVezLosNombresSalenDeLasEstadisticas() {
+        val prefs = FakePrefs()
+        prefs.map["stats"] = """{"Ana":"2,1,0,0","Beto":"9,1,0,0"}"""
+        prefs.map["groups"] = "dañado"
+        assertEquals(listOf("Beto", "Ana"), Game(prefs).suggestions(""))
+    }
 }

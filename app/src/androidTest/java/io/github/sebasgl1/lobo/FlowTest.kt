@@ -12,6 +12,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -219,6 +223,27 @@ class FlowTest {
             assertTrue("no llamó a los lobos", sawWolves)
             assertTrue("no llamó al testigo", sawWitness || hasPart("Testigo"))
             rule.onNodeWithText("Así fue la partida", substring = true, ignoreCase = true).assertExists()
+        }
+    }
+
+    @Test fun guardarYCargarUnGrupo() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            rule.onNodeWithText("Jugar").performClick()
+            rule.onNodeWithTag("save-group").performClick()
+            rule.onNodeWithTag("group-name").performTextInput("Familia")
+            rule.onNodeWithText("Guardar").performClick()
+            rule.onNodeWithTag("group-Familia").assertIsSelected()
+            // Quitar a alguien: el grupo ya no es el de ahora, y su nombre queda para agregarlo con un toque
+            rule.onNodeWithContentDescription("Quitar a Ana").performClick()
+            rule.onNodeWithTag("group-Familia").assertIsNotSelected()
+            rule.onNodeWithTag("known-Ana").assertExists()
+            rule.onNodeWithTag("group-Familia").performClick()
+            rule.onNodeWithTag("group-Familia").assertIsSelected()
+            rule.onNodeWithContentDescription("Quitar a Ana").assertExists()
+            // Al volver a abrir la app sigue ahí
+            it.recreate()
+            rule.onNodeWithText("Jugar").performClick()
+            rule.onNodeWithTag("group-Familia").assertIsSelected()
         }
     }
 }

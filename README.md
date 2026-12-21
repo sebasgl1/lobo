@@ -10,6 +10,7 @@ El juego de Lobo (Mafia / Werewolf) en español, offline y en un solo celular. L
 - **Modo Historia** (opcional): escena del crimen con 3 sospechosos (al menos uno es lobo y otro es un inocente incriminado por los lobos), testigos que ven a dos personas (una es lobo), compra del testigo y sospechas anónimas
 - **Modo narrador** (con Clásico o Historia): el celular queda en la mesa y una voz grave y pausada narra la noche; todos cierran los ojos y solo el rol llamado toca su elección. Los roles muertos se siguen llamando con turnos simulados de duración parecida. En Modo Historia el testigo pasa a ser un rol fijo (🕯️ Testigo). Usa la voz de Android en español (sin internet si está descargada)
 - **Balance del Modo Historia** (simulado con miles de partidas para que pueblo y lobos ganen ~50%): escena de 3 sospechosos (4 desde 7 jugadores), testigo desde la 2ª noche y noche por medio, a veces el inocente que vio el testigo también sale en la escena, 🗡️ Saboteador desde 7 jugadores (aliado secreto de los lobos que la Vidente ve inocente)
+- 👥 **Grupos guardados**: la lista de jugadores se guarda con un nombre y se carga con un toque; los que ya jugaron se agregan sin escribir
 - 🃏 Bufón opcional: gana si el pueblo lo elimina
 - 🌙 **Eventos de la noche** (opcional): desde la 2ª noche a veces pasa algo que se anuncia a todos: niebla, luna de sangre, tormenta, luna nueva, aullidos, luna clara o paloma blanca
 - 🏆 **Jugar por puntos** (opcional) con marcador de la sesión y podio

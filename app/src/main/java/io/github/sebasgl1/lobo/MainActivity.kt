@@ -116,6 +116,8 @@ import android.content.Intent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -728,7 +730,7 @@ fun SetupScreen(game: Game) {
                     Text("Nueva partida", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     TextButton(onClick = { game.screen = Screen.Home }) { Text("Inicio") }
                 }
-                SectionTitle("Jugadores · $n")
+                GroupsHeader(game)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = input, onValueChange = { input = it.take(20) }, placeholder = { Text("Nombre") }, singleLine = true, isError = taken,
@@ -741,6 +743,16 @@ fun SetupScreen(game: Game) {
                         colors = ButtonDefaults.buttonColors(contentColor = Ink)) { Text("Agregar") }
                 }
                 if (taken) Text("Ya hay alguien con ese nombre", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                val ideas = game.suggestions(input)
+                if (ideas.isNotEmpty()) {
+                    Muted("Toca un nombre para agregarlo", Modifier.padding(start = 4.dp, top = 8.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ideas.forEach { nm ->
+                            AssistChip(onClick = { if (game.addName(nm)) input = "" }, label = { Text("+ $nm") },
+                                modifier = Modifier.testTag("known-$nm").semantics { contentDescription = "Agregar a $nm" })
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
             }
             itemsIndexed(game.names, key = { _, nm -> nm }) { i, nm ->
@@ -932,6 +944,116 @@ fun SetupScreen(game: Game) {
             if (error != null) Muted(error, Modifier.fillMaxWidth().padding(bottom = 8.dp), align = TextAlign.Center)
             BigButton("Repartir roles", enabled = error == null) { game.start() }
         }
+    }
+}
+
+/** Grupos guardados: un toque cambia toda la lista de jugadores. */
+@Composable
+fun GroupsHeader(game: Game) {
+    var saving by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var replacing by remember { mutableStateOf<NameGroup?>(null) }
+    val current = game.currentGroup()
+    val canSave = current == null && game.names.size >= 2
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionTitle("Jugadores · ${game.names.size}") }
+        if (canSave) TextButton(onClick = { saving = true }, modifier = Modifier.testTag("save-group")) { Text("Guardar grupo") }
+        if (game.groups.isNotEmpty() || game.known.isNotEmpty()) TextButton(onClick = { editing = true }, modifier = Modifier.testTag("edit-groups")) { Text("Editar") }
+    }
+    if (game.groups.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            game.groups.forEach { g ->
+                FilterChip(
+                    selected = g == current, label = { Text("👥 ${g.name} · ${g.players.size}") }, modifier = Modifier.testTag("group-${g.name}"),
+                    onClick = { if (g != current) { if (game.unsavedNames(g).isEmpty()) game.loadGroup(g) else replacing = g } },
+                )
+            }
+        }
+    }
+    if (saving) SaveGroupDialog(game) { saving = false }
+    if (editing) EditGroupsDialog(game) { editing = false }
+    replacing?.let { g ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            title = { Text("¿Cambiar a ${g.name}?") },
+            text = { Text("Estos nombres no están guardados y se quitan de la lista: ${game.unsavedNames(g).joinToString(", ")}.") },
+            confirmButton = { TextButton(onClick = { replacing = null; game.loadGroup(g) }) { Text("Cambiar") } },
+            dismissButton = { TextButton(onClick = { replacing = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun SaveGroupDialog(game: Game, close: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    val old = game.groupNamed(name)
+    val save = { if (game.saveGroup(name)) close() }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Guardar grupo") },
+        text = {
+            Column {
+                Text(game.names.joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it.take(20) }, placeholder = { Text("Familia, trabajo…") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("group-name"), shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                )
+                if (old != null) Muted("Ya existe \"${old.name}\": se reemplaza por los jugadores de ahora.", Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = save, enabled = name.isNotBlank()) { Text(if (old != null) "Reemplazar" else "Guardar") } },
+        dismissButton = { TextButton(onClick = close) { Text("Cancelar") } },
+    )
+}
+
+/** Borrar grupos y nombres guardados (por ejemplo, uno mal escrito). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditGroupsDialog(game: Game, close: () -> Unit) {
+    var asking by remember { mutableStateOf<NameGroup?>(null) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Grupos y nombres") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                game.groups.forEach { g ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("👥 ${g.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Muted(g.players.joinToString(", "))
+                        }
+                        TextButton(onClick = { asking = g }, modifier = Modifier.semantics { contentDescription = "Borrar el grupo ${g.name}" }) {
+                            Text("✕", color = WolfColor, modifier = Modifier.clearAndSetSemantics { })
+                        }
+                    }
+                }
+                if (game.known.isNotEmpty()) {
+                    SectionTitle("Nombres que ya jugaron")
+                    Muted("Toca uno para olvidarlo. Sus estadísticas no se borran.")
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        game.known.toList().forEach { n ->
+                            AssistChip(onClick = { game.forgetName(n) }, label = { Text("$n  ✕") },
+                                modifier = Modifier.semantics { contentDescription = "Olvidar a $n" })
+                        }
+                    }
+                }
+                if (game.groups.isEmpty() && game.known.isEmpty()) Muted("No hay nada guardado.")
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Listo") } },
+    )
+    asking?.let { g ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("¿Borrar el grupo ${g.name}?") },
+            text = { Text("Los jugadores de la lista de ahora no cambian.") },
+            confirmButton = { TextButton(onClick = { asking = null; game.deleteGroup(g) }) { Text("Borrar") } },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancelar") } },
+        )
     }
 }
 
